@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+title>VideoDownloader — Gestionnaire de téléchargements (IDM-like)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f5f5f7; color: #1d1d1f; }
+  header { background: #000; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.05em; display: flex; align-items: center; gap: 10px; }
+  header .badge { background: #333; color: #aaa; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+  .theme-toggle { background: #333; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  .theme-toggle:hover { background: #444; }
+  .nav { display: flex; gap: 16px; padding: 10px 24px; background: #fff; border-bottom: 1px solid #e5e5e5; font-size: 14px; }
+  .nav a { color: #0071e3; text-decoration: none; padding: 4px 8px; border-radius: 6px; }
+  .nav a:hover { background: #f5f5f7; }
+  .nav a.active { background: #0071e3; color: #fff; }
+  .toolbar { display: flex; gap: 8px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #e5e5e5; align-items: center; flex-wrap: wrap; }
+  input[type="text"], input[type="url"], input[type="number"], input[type="datetime-local"], select {
+    padding: 8px 12px; border: 1px solid #d1d1d1; border-radius: 8px; font-size: 14px;
+  }
+  button { padding: 8px 16px; border: none; border-radius: 8px; background: #0071e3; color: #fff; font-weight: 600; cursor: pointer; }
+  button:hover { background: #0077ed; }
+  button:disabled { background: #c7c7cc; cursor: not-allowed; }
+  button.secondary { background: #f5f5f7; color: #1d1d1f; border: 1px solid #d1d1d1; }
+  button.secondary:hover { background: #e5e5e5; }
+  button.danger { background: #d32f2f; }
+  button.danger:hover { background: #e53935; }
+  button.success { background: #34c759; }
+  button.success:hover { background: #28a745; }
+  .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px 24px; margin: 16px 24px; }
+  .card h2 { margin: 0 0 12px 0; font-size: 1rem; text-transform: uppercase; letter-spacing: 0.05em; color: #666; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; background: #fff; margin-top: 16px; }
+  th, td { padding: 12px 24px; text-align: left; border-bottom: 1px solid #e5e5e5; font-size: 14px; vertical-align: middle; }
+  th { background: #fafafa; font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  tr:hover { background: #f9f9f9; }
+  .status { font-size: 11px; padding: 2px 8px; border-radius: 10px; display: inline-block; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+  .active { background: #e3f2fd; color: #0d47a1; }
+  .waiting { background: #fff3e0; color: #e65100; }
+  .complete { background: #e8f5e9; color: #1b5e20; }
+  .error { background: #ffebee; color: #b71c1c; }
+  .paused { background: #f3e5f5; color: #4a148c; }
+  .empty { padding: 40px; text-align: center; color: #666; }
+  .size { font-size: 12px; color: #666; }
+  .actions button { margin-right: 6px; padding: 4px 10px; font-size: 12px; }
+  .progress-wrap { background: #eee; height: 6px; border-radius: 3px; overflow: hidden; width: 100px; }
+  .progress-bar { background: #0071e3; height: 100%; width: 0%; transition: width 0.3s; }
+  .file-tree { font-size: 13px; color: #666; margin-top: 6px; }
+  .file-tree .file-item { padding: 2px 0; }
+  .file-tree input[type="checkbox"] { margin-right: 6px; }
+  .category-chip { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #e5e5e5; color: #333; }
+  .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; }
+  .modal.show { display: flex; }
+  .modal-content { background: #fff; padding: 24px; border-radius: 12px; min-width: 400px; max-width: 90vw; max-height: 90vh; overflow-y: auto; }
+  .modal-content h3 { margin-top: 0; font-size: 1.1rem; }
+  .form-row { margin-bottom: 12px; }
+  .form-row label { display: block; font-size: 12px; margin-bottom: 4px; font-weight: 600; color: #666; }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sidebar { position: fixed; top: 0; left: 0; width: 260px; height: 100vh; background: #fff; border-right: 1px solid #e5e5e5; z-index: 100; display: flex; flex-direction: column; }
+  .sidebar .header { padding: 20px; border-bottom: 1px solid #e5e5e5; }
+  .sidebar .header h2 { font-size: 1.1rem; margin: 0; }
+  .sidebar .nav { padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+  .sidebar .nav a { display: flex; align-items: center; gap: 10px; color: #333; }
+  .sidebar .nav a.active { background: #e3f2fd; color: #0d47a1; }
+  .main-content { margin-left: 260px; padding: 0; }
+  @media (max-width: 768px) { .sidebar { position: relative; width: 100%; height: auto; border-right: none; border-bottom: 1px solid #e5e5e5; } .main-content { margin-left: 0; } }
+
+  /* Thème sombre */
+  body.dark { background: #121212; color: #e0e0e0; }
+  body.dark .card, body.dark .sidebar, body.dark .modal-content, body.dark table { background: #1e1e1e; border-color: #333; }
+  body.dark th { background: #2a2a2a; }
+  body.dark td, body.dark tr { border-color: #333; }
+  body.dark tr:hover { background: #2a2a2a; }
+  body.dark .toolbar, body.dark .nav { background: #1e1e1e; border-color: #333; }
+  body.dark input, body.dark select, body.dark textarea { background: #2a2a2a; border-color: #444; color: #e0e0e0; }
+  body.dark .empty, body.dark .size, body.dark .form-row label, body.dark .card h2 { color: #aaa; }
+  body.dark .status.active { background: #1a3a5e; color: #90caf9; }
+  body.dark .status.waiting { background: #4a2e0a; color: #ffb74d; }
+  body.dark .status.complete { background: #1b3a2a; color: #a5d6a7; }
+  body.dark .status.error { background: #3a1a1a; color: #ef9a9a; }
+  body.dark .category-chip { background: #333; color: #bbb; }
+  body.dark .progress-wrap { background: #333; }
+</style>
+</head>
+<body>
+<div class="sidebar">
+  <div class="header"><h2>🎬 VideoDownloader</h2><button class="theme-toggle" id="themeToggle" onclick="toggleTheme()">🌙</button></div>
+  <div class="nav">
+    <a href="#" onclick="showTab('downloads')" id="nav-downloads" class="active">📥 Téléchargements</a>
+    <a href="#" onclick="showTab('add')" id="nav-add">➕ Ajouter</a>
+    <a href="#" onclick="showTab('categories')" id="nav-cats">📁 Catégories</a>
+    <a href="#" onclick="showTab('grabber')" id="nav-grab">🕷️ Aspirateur de site</a>
+    <a href="#" onclick="showTab('settings')" id="nav-settings">⚙️ Paramètres</a>
+  </div>
+</div>
+<div class="main-content">
+  <!-- TAB: Downloads -->
+  <div id="tab-downloads" class="tab">
+    <div class="toolbar">
+      <input type="text" id="filterInput" placeholder="Filtrer…">
+      <button class="secondary" onclick="refresh()">Actualiser</button>
+      <button class="danger" onclick="purgeAll()">Tout supprimer (terminés)</button>
+    </div>
+    <div class="card">
+      <h2>Actifs / En attente</h2>
+      <table>
+        <thead><tr>
+          <th>Fichier</th><th>Catégorie</th><th>Statut</th><th>Progression</th><th>Vitesse</th><th>Taille</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="tbodyActive"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Terminés / Erreurs</h2>
+      <table>
+        <thead><tr>
+          <th>Fichier</th><th>Catégorie</th><th>Statut</th><th>Progression</th><th>Vitesse</th><th>Taille</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="tbodyStopped"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyDownloads">Aucun téléchargement.</div>
+  </div>
+
+  <!-- TAB: Add -->
+  <div id="tab-add" class="tab" style="display:none;">
+    <div class="card">
+      <h2>Nouveau téléchargement</h2>
+      <div class="form-row">
+        <label>URL(s) (une par ligne)</label>
+        <textarea id="addUrls" rows="4" style="width:100%;padding:8px;border:1px solid #d1d1d1;border-radius:8px;" placeholder="https://exemple.com/fichier.m3u8
+https://exemple.com/fichier.mp4"></textarea>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label>Catégorie</label>
+          <select id="addCategory"></select>
+        </div>
+        <div class="form-row">
+          <label>Nom de fichier (optionnel)</label>
+          <input type="text" id="addOut" placeholder="mon-fichier.mp4">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label>Connexions max (multi-connexion)</label>
+          <input type="number" id="addConnex" value="16" min="1" max="32">
+        </div>
+        <div class="form-row">
+          <label>Split (nombre de fragments)</label>
+          <input type="number" id="addSplit" value="16" min="1" max="32">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label>Limite bande passante (KB/s, 0 = illimité)</label>
+          <input type="number" id="addBw" value="0" min="0">
+        </div>
+        <div class="form-row">
+          <label>Essais max</label>
+          <input type="number" id="addTries" value="5" min="1">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Planifier le démarrage (optionnel)</label>
+        <input type="datetime-local" id="addSchedule">
+      </div>
+      <div class="checkbox-row">
+        <input type="checkbox" id="addContinue" checked>
+        <label for="addContinue">Reprise automatique si interrompu</label>
+      </div>
+      <button class="success" onclick="addDownload()">Ajouter au téléchargement</button>
+    </div>
+  </div>
+
+  <!-- TAB: Categories -->
+  <div id="tab-categories" class="tab" style="display:none;">
+    <div class="card">
+      <h2>Catégories de téléchargement</h2>
+      <p style="color:#666;font-size:13px;">Chaque catégorie possède son propre dossier et sa propre limite de bande passante.</p>
+      <div class="toolbar" style="margin-bottom:16px;">
+        <input type="text" id="catName" placeholder="Nom de la catégorie">
+        <input type="text" id="catPath" placeholder="Dossier (optionnel)">
+        <input type="number" id="catBw" placeholder="Limite KB/s (0=illimité)" value="0" min="0">
+        <button class="success" onclick="addCategory()">Créer</button>
+      </div>
+      <table>
+        <thead><tr><th>Nom</th><th>Dossier</th><th>Limite bande passante</th><th>Actions</th></tr></thead>
+        <tbody id="tbodyCategories"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB: Site Grabber -->
+  <div id="tab-grabber" class="tab" style="display:none;">
+    <div class="card">
+      <h2>Aspirateur de site</h2>
+      <p style="color:#666;font-size:13px;">Télécharge récursivement une page et ses ressources (CSS, JS, images) jusqu'à une profondeur donnée.</p>
+      <div class="grid-2">
+        <div class="form-row">
+          <label>URL du site</label>
+          <input type="url" id="grabUrl" placeholder="https://exemple.com/">
+        </div>
+        <div class="form-row">
+          <label>Catégorie</label>
+          <select id="grabCategory"></select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label>Profondeur max</label>
+          <input type="number" id="grabDepth" value="2" min="1" max="5">
+        </div>
+        <div class="form-row">
+          <label>Nombre max de fichiers</label>
+          <input type="number" id="grabMax" value="100" min="1" max="1000">
+        </div>
+      </div>
+      <button class="success" onclick="grabSite()">Aspirer le site</button>
+      <div id="grabResult" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <!-- TAB: Settings -->
+  <div id="tab-settings" class="tab" style="display:none;">
+    <div class="card">
+      <h2>Paramètres globaux</h2>
+      <div class="form-row">
+        <label>Limite bande passante globale (KB/s, 0 = illimité)</label>
+        <input type="number" id="globalBw" value="0" min="0">
+        <button onclick="setGlobalBw()">Appliquer</button>
+      </div>
+      <div class="form-row">
+        <label>Dossier de téléchargement par défaut</label>
+        <input type="text" id="defaultDir" value="./downloads" readonly style="background:#f5f5f7;">
+      </div>
+      <div class="form-row">
+        <label>Version backend</label>
+        <span id="apiVersion" style="font-family:monospace;">—</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: détail d'un téléchargement (arbre des fichiers) -->
+  <div class="modal" id="modalFile">
+    <div class="modal-content">
+      <h3>Fichiers du téléchargement</h3>
+      <div id="modalFiles" class="file-tree"></div>
+      <div style="margin-top:16px;text-align:right;">
+        <button class="secondary" onclick="closeModal()">Fermer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BASE = "";
+let downloads = { active: [], waiting: [], stopped: [] };
+let categories = { default: { path: "./downloads/default", bandwidth_limit: "0" } };
+
+function statusClass(status) {
+  switch ((status || "").toLowerCase()) {
+    case "active": return "active";
+    case "waiting": return "waiting";
+    case "complete": return "complete";
+    case "error": return "error";
+    case "paused": return "paused";
+    default: return "waiting";
+  }
+}
+
+function fmtBytes(num) {
+  if (!num && num !== 0) return "0 B";
+  const n = Number(num);
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(n) / Math.log(k));
+  return parseFloat((n / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+}
+
+function fmtSpeed(speed) {
+  if (!speed) return "0 B/s";
+  return fmtBytes(speed) + "/s";
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.style.display = "none");
+  document.querySelectorAll(".sidebar .nav a").forEach(a => a.classList.remove("active"));
+  document.getElementById("tab-" + name).style.display = "block";
+  document.getElementById("nav-" + name).classList.add("active");
+  if (name === "downloads") refresh();
+  if (name === "categories") loadCategories();
+  if (name === "add") loadCategoriesSelect();
+  if (name === "grabber") loadCategoriesSelect("grab");
+  if (name === "settings") loadVersion();
+}
+
+async function fetchJSON(path, opts = {}) {
+  const res = await fetch(BASE + path, opts);
+  if (res.status === 204) return {};
+  return res.json();
+}
+
+async function refresh() {
+  try {
+    downloads = await fetchJSON("/api/downloads");
+    renderDownloads();
+    checkCompletedDownloads(downloads);
+  } catch (e) {
+    console.error(e);
+    document.getElementById("emptyDownloads").textContent = "Impossible de joindre le backend. Démarrez-le avec `python backend/main.py`.";
+    document.getElementById("emptyDownloads").style.display = "block";
+  }
+}
+
+function renderDownloads() {
+  const tbodyActive = document.getElementById("tbodyActive");
+  const tbodyStopped = document.getElementById("tbodyStopped");
+  const empty = document.getElementById("emptyDownloads");
+
+  tbodyActive.innerHTML = "";
+  tbodyStopped.innerHTML = "";
+
+  const all = [...downloads.active, ...downloads.waiting, ...downloads.stopped];
+  if (all.length === 0) {
+    empty.style.display = "block";
+    return;
+  }
+  empty.style.display = "none";
+
+  const filter = document.getElementById("filterInput").value.toLowerCase();
+
+  const renderRow = (d, tbody) => {
+    const gid = d.gid || "";
+    const total = Number(d.totalLength || 0);
+    const done = Number(d.completedLength || 0);
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    const status = d.status || "unknown";
+    const cat = (d.dir || "").split("/").pop() || "default";
+    const label = d.files?.[0]?.path || gid;
+
+    if (filter && !label.toLowerCase().includes(filter) && !gid.toLowerCase().includes(filter)) return;
+
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>
+        <div style="font-weight:500;" title="${label}">${label}</div>
+        <div class="file-tree" style="margin-top:4px;">
+          ${(d.files || []).slice(0, 3).map(f => `<div class="file-item">• ${f.path || f.uris?.[0]?.uri || ""}</div>`).join("")}
+          ${d.files && d.files.length > 3 ? `<div class="file-item" style="color:#999;">… et ${d.files.length - 3} autre(s)</div>` : ""}
+        </div>
+      </td>
+      <td><span class="category-chip">${cat}</span></td>
+      <td><span class="status ${statusClass(status)}">${status}</span></td>
+      <td>
+        <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%;"></div></div>
+        <div class="size">${pct}%</div>
+      </td>
+      <td class="size">${fmtSpeed(d.downloadSpeed)}</td>
+      <td class="size">${fmtBytes(total)}</td>
+      <td class="actions">
+        ${status === "active"
+          ? `<button onclick="action('${gid}','pause')">Pause</button>`
+          : `<button onclick="action('${gid}','resume')">Reprendre</button>`}
+        <button onclick="showFiles('${gid}')">Fichiers</button>
+        <button class="danger" onclick="action('${gid}','remove')">Suppr.</button>
+      </td>
+    `;
+    tbody.appendChild(row);
+  };
+
+  [...downloads.active, ...downloads.waiting].forEach(d => renderRow(d, tbodyActive));
+  downloads.stopped.forEach(d => renderRow(d, tbodyStopped));
+}
+
+async function action(gid, act) {
+  await fetchJSON(`/api/download/${gid}?action=${act}`, { method: "POST" });
+  refresh();
+}
+
+async function purgeAll() {
+  if (!confirm("Supprimer tous les téléchargements terminés/erreurs ?")) return;
+  const stopped = downloads.stopped || [];
+  for (const d of stopped) {
+    try { await fetchJSON(`/api/download/${d.gid}?action=remove`, { method: "DELETE" }); } catch (e) {}
+  }
+  refresh();
+}
+
+async function addDownload() {
+  const textarea = document.getElementById("addUrls");
+  const urls = textarea.value.split("\n").map(u => u.trim()).filter(Boolean);
+  if (!urls.length) { alert("Au moins une URL requise."); return; }
+
+  const data = {
+    urls,
+    category: document.getElementById("addCategory").value,
+    out: document.getElementById("addOut").value || undefined,
+    max_connections: document.getElementById("addConnex").value || 16,
+    split: document.getElementById("addSplit").value || 16,
+    bandwidth_limit: document.getElementById("addBw").value || 0,
+    max_tries: document.getElementById("addTries").value || 5,
+    continue: document.getElementById("addContinue").checked,
+  };
+  const schedule = document.getElementById("addSchedule").value;
+  if (schedule) data.schedule_at = schedule;
+
+  const btn = document.querySelector("#tab-add button.success");
+  btn.disabled = true;
+  try {
+    await fetchJSON("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    textarea.value = "";
+    document.getElementById("addOut").value = "";
+    document.getElementById("addSchedule").value = "";
+    refresh();
+    showTab("downloads");
+  } catch (e) {
+    alert("Erreur: " + (e.error || e.message));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadCategoriesSelect(targetId = "addCategory") {
+  try {
+    const res = await fetchJSON("/api/categories");
+    categories = res.categories || categories;
+    const sel = document.getElementById(targetId);
+    sel.innerHTML = "";
+    for (const [name] of Object.entries(categories)) {
+      const o = document.createElement("option");
+      o.value = name;
+      o.textContent = name;
+      sel.appendChild(o);
+    }
+  } catch (e) { console.error(e); }
+}
+
+async function loadCategories() {
+  try {
+    const res = await fetchJSON("/api/categories");
+    categories = res.categories || categories;
+    renderCategoriesTable();
+  } catch (e) { console.error(e); }
+}
+
+function renderCategoriesTable() {
+  const tbody = document.getElementById("tbodyCategories");
+  tbody.innerHTML = "";
+  for (const [name, cat] of Object.entries(categories)) {
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td><b>${name}</b></td>
+      <td class="size">${cat.path}</td>
+      <td class="size">${cat.bandwidth_limit === "0" ? "illimité" : cat.bandwidth_limit + " KB/s"}</td>
+      <td class="actions"><button class="danger" onclick="deleteCategory('${name}')">Suppr.</button></td>
+    `;
+    tbody.appendChild(row);
+  }
+}
+
+async function addCategory() {
+  const name = document.getElementById("catName").value.trim();
+  const path = document.getElementById("catPath").value.trim() || undefined;
+  const bw = document.getElementById("catBw").value || 0;
+  if (!name) { alert("Nom requis."); return; }
+  try {
+    await fetchJSON("/api/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, path, bandwidth_limit: bw }),
+    });
+    document.getElementById("catName").value = "";
+    document.getElementById("catPath").value = "";
+    document.getElementById("catBw").value = "0";
+    loadCategories();
+    loadCategoriesSelect();
+  } catch (e) { alert("Erreur: " + (e.error || e.message)); }
+}
+
+async function deleteCategory(name) {
+  if (name === "default") { alert("La catégorie par défaut ne peut pas être supprimée."); return; }
+  if (!confirm(`Supprimer la catégorie "${name}" ?`)) return;
+  alert("Suppression manuelle requise dans le fichier .categories.json pour l'instant.");
+}
+
+async function grabSite() {
+  const url = document.getElementById("grabUrl").value.trim();
+  if (!url) { alert("URL requise."); return; }
+  const data = {
+    url,
+    category: document.getElementById("grabCategory").value,
+    max_depth: parseInt(document.getElementById("grabDepth").value) || 2,
+    max_files: parseInt(document.getElementById("grabMax").value) || 100,
+  };
+  const btn = document.querySelector("#tab-grabber button.success");
+  btn.disabled = true;
+  try {
+    const res = await fetchJSON("/api/site-grab", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    document.getElementById("grabResult").innerHTML = `<div style="color:#1b5e20;">✓ ${res.queued} fichier(s) mis en file d'attente sur ${res.visited} page(s) visitée(s).</div>`;
+    refresh();
+  } catch (e) {
+    alert("Erreur: " + (e.error || e.message));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadVersion() {
+  try {
+    const v = await fetchJSON("/api/version");
+    document.getElementById("apiVersion").textContent = v.version + " (" + v.backend + ")";
+  } catch (e) {}
+}
+
+async function setGlobalBw() {
+  const bw = document.getElementById("globalBw").value || 0;
+  alert("La limite globale s'applique au redémarrage du backend (aria2c --max-overall-download-limit).");
+}
+
+async function showFiles(gid) {
+  try {
+    const info = await fetchJSON(`/api/download/${gid}`);
+    const container = document.getElementById("modalFiles");
+    container.innerHTML = "";
+    if (info.files && info.files.length) {
+      info.files.forEach((f, idx) => {
+        const div = document.createElement("div");
+        div.className = "file-item";
+        div.innerHTML = `<input type="checkbox" id="f-${gid}-${idx}" ${f.selected === "true" ? "checked" : ""}>
+          <label for="f-${gid}-${idx}">${f.path || f.uris?.[0]?.uri || ""}</label>
+          <span class="size">${fmtBytes(Number(f.length || 0))}</span>`;
+        container.appendChild(div);
+      });
+    } else {
+      container.textContent = "Aucun détail de fichier disponible.";
+    }
+    document.getElementById("modalFile").classList.add("show");
+  } catch (e) { alert("Erreur: " + e.message); }
+}
+
+function closeModal() {
+  document.getElementById("modalFile").classList.remove("show");
+}
+
+window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+document.getElementById("filterInput").addEventListener("input", refresh);
+
+// ---- Thème sombre/clair ----
+function loadTheme() {
+  const saved = localStorage.getItem("vd-theme");
+  const btn = document.getElementById("themeToggle");
+  if (saved === "dark") {
+    document.body.classList.add("dark");
+    btn.textContent = "☀️";
+  } else {
+    document.body.classList.remove("dark");
+    btn.textContent = "🌙";
+  }
+}
+
+function toggleTheme() {
+  const isDark = document.body.classList.toggle("dark");
+  localStorage.setItem("vd-theme", isDark ? "dark" : "light");
+  document.getElementById("themeToggle").textContent = isDark ? "☀️" : "🌙";
+}
+
+// ---- Notifications desktop ----
+let notifiedGids = new Set();
+
+function requestNotificationPermission() {
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission();
+  }
+}
+
+function showNotification(title, body) {
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(title, { body, icon: "icons/icon-48.png" });
+  }
+}
+
+// Détecte les téléchargements récemment terminés pour notifier
+function checkCompletedDownloads(downloads) {
+  const all = [...downloads.active, ...downloads.waiting, ...downloads.stopped];
+  all.forEach((d) => {
+    const gid = d.gid || "";
+    const status = (d.status || "").toLowerCase();
+    if (status === "complete" && !notifiedGids.has(gid)) {
+      notifiedGids.add(gid);
+      const label = d.files?.[0]?.path || gid;
+      showNotification("Téléchargement terminé", label);
+    }
+  });
+}
+
+// ---- Init ----
+loadTheme();
+requestNotificationPermission();
+loadVersion();
+loadCategoriesSelect();
+showTab("downloads");
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

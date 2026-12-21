@@ -1,0 +1,20 @@
+from setuptools import setup, find_packages
+
+setup(
+    name="videodownloader",
+    version="2.1.0",
+    description="Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur aria2 avec détecteur de vidéo.",
+    author="Ando RAZAFINANDRASANA",
+    packages=find_packages(),
+    entry_points={
+        "console_scripts": [
+            "videodownloader=backend.main:main",
+        ],
+    },
+    python_requires=">=3.8",
+    install_requires=[],
+    classifiers=[
+        "Programming Language :: Python :: 3",
+        "Operating System :: OS Independent",
+    ],
+)

@@ -1,0 +1,135 @@
+name: Build & Package VideoDownloader
+
+on:
+  push:
+    branches: [ main ]
+  release:
+    types: [ published ]
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aria2 dpkg-dev
+
+      - name: Build tar.gz archive
+        run: |
+          mkdir -p dist
+          tar czf dist/videodownloader-${{ github.ref_name }}.tar.gz \
+            --exclude='.git' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            .
+
+      - name: Build .deb package
+        run: |
+          chmod +x scripts/build_deb.sh
+          ./scripts/build_deb.sh ${{ github.ref_name }}
+
+      - name: Package browser extensions (Chrome ZIP + Firefox XPI)
+        run: |
+          mkdir -p dist/extension
+          cd extension
+          zip -r ../dist/extension/videodownloader-chrome.zip . -x '*.svg'
+          # Firefox XPI : même contenu, extension .xpi
+          cp ../dist/extension/videodownloader-chrome.zip ../dist/extension/videodownloader-firefox.xpi
+
+      - name: Build placeholder APK (extension web packagée)
+        run: |
+          mkdir -p dist/apk
+          cd extension
+          zip -r ../dist/apk/videodownloader.apk . -x '*.svg'
+          echo "APK généré (archive de l'extension web)"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/extension/*
+            dist/apk/*
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install pyinstaller
+          choco install aria2 --yes
+
+      - name: Build standalone .exe (PyInstaller)
+        run: |
+          pyinstaller --onefile --name videodownloader backend/main.py
+          mkdir -p dist/exe
+          cp dist/videodownloader.exe dist/exe/
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/exe/videodownloader.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          brew install aria2
+
+      - name: Build macOS tar.gz archive
+        run: |
+          mkdir -p dist
+          tar czf dist/videodownloader-macos-${{ github.ref_name }}.tar.gz \
+            --exclude='.git' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            .
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-tarball
+          path: dist/*.tar.gz
+
+  release-assets:
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/**/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

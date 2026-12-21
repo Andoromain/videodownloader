@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "VideoDownloader Detector",
+  "version": "2.0.0",
+  "description": "Détecte les vidéos et flux HLS/DASH sur les pages et les envoie à l'application VideoDownloader. Menu contextuel clic-droit sur tout lien ou média.",
+  "permissions": [
+    "webRequest",
+    "tabs",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": {
+    "default_title": "Détecter les vidéos sur cette page",
+    "default_icon": "icons/icon-48.png"
+  },
+  "icons": {
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
