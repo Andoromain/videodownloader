@@ -3,6 +3,13 @@
 set -euo pipefail
 
 VERSION="${1:-2.1.0}"
+# Une version Debian doit commencer par un chiffre (ex. "v2.1.0" -> "2.1.0")
+VERSION="${VERSION#v}"
+VERSION="$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9.+~\n' '.')"
+if ! [[ "$VERSION" =~ ^[0-9] ]]; then
+  echo "Version invalide pour un paquet .deb : '$1' (elle doit commencer par un chiffre)" >&2
+  exit 1
+fi
 PKG_NAME="videodownloader"
 DEB_DIR="dist/deb"
 PKG_DIR="$DEB_DIR/${PKG_NAME}_${VERSION}_amd64"
@@ -31,6 +38,9 @@ EOF
 
 # Copie des fichiers
 cp -r backend frontend extension README.md run.sh setup.py "$PKG_DIR/usr/local/share/videodownloader/"
+
+# Icône du menu
+cp extension/icons/icon-128.png "$PKG_DIR/usr/share/pixmaps/videodownloader.png"
 
 # Lanceur
 cat > "$PKG_DIR/usr/local/bin/videodownloader" <<'EOF'

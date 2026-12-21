@@ -286,8 +286,12 @@ class Handler(BaseHTTPRequestHandler):
         # Fichiers statiques (frontend)
         if path == "/" or path == "":
             path = "/index.html"
-        frontend_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                    "..", "frontend")
+        if getattr(sys, "frozen", False):
+            # Binaire PyInstaller : le frontend est embarqué dans sys._MEIPASS
+            frontend_dir = os.path.join(sys._MEIPASS, "frontend")
+        else:
+            frontend_dir = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
         file_path = os.path.join(frontend_dir, path.lstrip("/"))
         if os.path.isfile(file_path):
             with open(file_path, "rb") as f:

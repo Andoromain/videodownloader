@@ -3,12 +3,40 @@ name: Build & Package VideoDownloader
 on:
   push:
     branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+  # Publier une release GitHub construit les fichiers et les joint à la release.
+  # (Le tag créé par la release ne relance pas le build "push", qui ne suit que main.)
   release:
     types: [ published ]
 
+permissions:
+  contents: read
+
 jobs:
-  build-linux:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Déterminer la version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            BASE="$(grep -oP 'version="\K[^"]+' setup.py)"
+            V="${BASE}+git${GITHUB_SHA::7}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Version : $V"
+
+  build-linux:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -22,45 +50,47 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y aria2 dpkg-dev zip
 
-      - name: Build tar.gz archive
+      - name: Vérifier que le backend démarre
+        run: |
+          python -m py_compile backend/main.py
+          DOWNLOAD_DIR="$RUNNER_TEMP/dl" python backend/main.py > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8090/api/version && break
+            sleep 1
+          done
+          curl -fs http://localhost:8090/ | grep -qi '<html' || { cat "$RUNNER_TEMP/backend.log"; exit 1; }
+          kill %1 || true
+
+      - name: Build source archive
         run: |
           mkdir -p dist
-          tar czf dist/videodownloader-${{ github.ref_name }}.tar.gz \
-            --exclude='.git' \
-            --exclude='__pycache__' \
-            --exclude='*.pyc' \
-            .
+          git archive --format=tar.gz --prefix="videodownloader-${VERSION}/" \
+            -o "dist/videodownloader-${VERSION}-source.tar.gz" HEAD
 
       - name: Build .deb package
         run: |
           chmod +x scripts/build_deb.sh
-          ./scripts/build_deb.sh ${{ github.ref_name }}
+          ./scripts/build_deb.sh "$VERSION"
 
-      - name: Package browser extensions
+      - name: Package browser extension (Chrome / Edge)
         run: |
-          mkdir -p dist/extension
           cd extension
-          zip -r ../dist/extension/videodownloader-chrome.zip . -x '*.svg' -x '*.png'
-          cp ../dist/extension/videodownloader-chrome.zip ../dist/extension/videodownloader-firefox.xpi
-
-      - name: Build placeholder APK
-        run: |
-          mkdir -p dist/apk
-          cd extension
-          zip -r ../dist/apk/videodownloader.apk . -x '*.svg' -x '*.png'
+          zip -r "../dist/videodownloader-extension-${VERSION}.zip" . -x '*.svg'
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: linux-artifacts-${{ github.run_id }}
+          name: linux
           path: |
             dist/*.tar.gz
             dist/*.deb
-            dist/extension/*
-            dist/apk/*
+            dist/*.zip
 
   build-windows:
+    needs: version
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,22 +102,40 @@ jobs:
       - name: Install dependencies
         run: |
           pip install pyinstaller
-          choco install aria2 --yes
+          choco install aria2 --yes --no-progress
 
       - name: Build standalone .exe (PyInstaller)
         run: |
-          pyinstaller --onefile --name videodownloader backend/main.py
-          mkdir -p dist/exe
-          cp dist/videodownloader.exe dist/exe/
+          pyinstaller --onefile --name videodownloader --add-data "frontend;frontend" backend/main.py
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item dist/videodownloader.exe "out/videodownloader-$env:VERSION-windows.exe"
+
+      - name: Vérifier que le .exe démarre et sert l'interface
+        run: |
+          $env:DOWNLOAD_DIR = "$env:RUNNER_TEMP\dl"
+          $p = Start-Process -FilePath dist/videodownloader.exe -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing http://localhost:8090/
+              if ($r.Content -match '<html') { $ok = $true; break }
+            } catch { Start-Sleep -Seconds 1 }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process aria2c -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $ok) { throw "Le .exe ne sert pas l'interface web" }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: windows-exe-${{ github.run_id }}
-          path: dist/exe/videodownloader.exe
+          name: windows
+          path: out/*.exe
 
   build-macos:
+    needs: version
     runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -96,37 +144,32 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies
+      - name: Build standalone binary (PyInstaller, Apple Silicon)
         run: |
-          brew install aria2
-
-      - name: Build macOS tar.gz archive
-        run: |
-          mkdir -p dist
-          tar czf dist/videodownloader-macos-${{ github.ref_name }}.tar.gz \
-            --exclude='.git' \
-            --exclude='__pycache__' \
-            --exclude='*.pyc' \
-            .
+          pip install pyinstaller
+          pyinstaller --onefile --name videodownloader --add-data "frontend:frontend" backend/main.py
+          mkdir -p out
+          tar czf "out/videodownloader-${VERSION}-macos-arm64.tar.gz" -C dist videodownloader
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: macos-tarball-${{ github.run_id }}
-          path: dist/*.tar.gz
+          name: macos
+          path: out/*.tar.gz
 
   release-assets:
     needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist/
+          merge-multiple: true
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/**/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: dist/*
