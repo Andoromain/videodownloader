@@ -70,8 +70,9 @@ class ValidationTest(unittest.TestCase):
             self.refuse(validation.urls, value)
 
     def test_folders(self):
+        system_folder = "C:\\Windows" if os.name == "nt" else "/etc"
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(
-                os.environ, {"HOME": home}):
+                os.environ, {"HOME": home, "USERPROFILE": home}):
             home = os.path.realpath(home)
             base = os.path.join(home, "downloads")
             self.assertEqual(validation.folder("~/Films", base),
@@ -79,7 +80,7 @@ class ValidationTest(unittest.TestCase):
             os.makedirs(os.path.join(home, ".config"))
             os.symlink(os.path.join(home, ".config"),
                        os.path.join(home, "lien"))
-            for path in (home, "~/.config/autostart", "~/a/../.ssh", "/etc",
+            for path in (home, "~/.config/autostart", "~/a/../.ssh", system_folder,
                          "~/lien/autostart", home + "-autre/x", None):
                 self.refuse(validation.folder, path, base)
 

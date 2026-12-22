@@ -39,7 +39,7 @@ class JobTest(unittest.TestCase):
         shown = self.job.describe()
         self.assertEqual((shown["completedLength"], shown["totalLength"]),
                          ("150", "150"))
-        self.assertEqual(shown["files"][0]["path"], "/tmp/A-B")
+        self.assertEqual(shown["files"][0]["path"], os.path.join("/tmp", "A-B"))
 
     def test_stream_uses_the_estimated_size(self):
         self.job.read('VD-INFO {"title": "A"}')

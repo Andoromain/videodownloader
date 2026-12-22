@@ -18,6 +18,7 @@ SOURCE = os.path.join(ROOT, "extension")
 
 
 @unittest.skipUnless(shutil.which("openssl"), "openssl absent")
+@unittest.skipIf(os.name == "nt", "paquet .deb seulement")
 class DeclareTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

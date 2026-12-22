@@ -63,7 +63,7 @@ class TorrentTest(unittest.TestCase):
                      "completedLength": "25", "selected": "true"}],
                 "bittorrent": {"info": {"name": "Album"}}}
         row = api.to_row(item)
-        self.assertEqual((row["name"], row["path"]), ("Album", "/d/Album"))
+        self.assertEqual((row["name"], row["path"]), ("Album", os.path.join("/d", "Album")))
         self.assertEqual(row["percent"], 50)  # Seul le fichier choisi compte.
         self.assertEqual(row["torrent_files"][1]["name"], "Album/2.mp3")
         row = api.to_row({"files": [{"path": "[METADATA]Album"}],
@@ -107,7 +107,7 @@ class SelectFilesTest(unittest.TestCase):
 
     def test_control_file_stays_in_the_folder(self):
         self.assertEqual(aria2.control_path("/d", [{"path": "/d/A/b/1"}]),
-                         "/d/A.aria2")
+                         os.path.join("/d", "A.aria2"))
         self.assertIsNone(aria2.control_path("/d", [{"path": "/e/1"}]))
 
     def test_bad_choices_are_refused(self):
@@ -157,7 +157,7 @@ class AddressesTest(unittest.TestCase):
             "magnet:?xt=urn:btih:ab", "file:///d/un%20film.torrent",
             "https://a.example/x", "/etc/passwd", "--option", 3,
             "magnet:?a\nhttps://b.example"]),
-            ["magnet:?xt=urn:btih:ab", "/d/un film.torrent"])
+            ["magnet:?xt=urn:btih:ab", os.path.normpath("/d/un film.torrent")])
 
     def test_messages_from_another_opening(self):
         values = ["magnet:?xt=urn:btih:ab"]
@@ -166,6 +166,7 @@ class AddressesTest(unittest.TestCase):
             self.assertEqual(addresses.decode(bad), [])
 
 
+@unittest.skipIf(os.name == "nt", "registre : voir test_windows.py")
 class AutostartTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
