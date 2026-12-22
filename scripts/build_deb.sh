@@ -47,6 +47,22 @@ fi
 
 find "$PKG_DIR/usr/lib/videodownloader" -name __pycache__ -type d -prune -exec rm -rf {} +
 
+# Licence, au format Debian
+mkdir -p "$PKG_DIR/usr/share/doc/videodownloader"
+cat > "$PKG_DIR/usr/share/doc/videodownloader/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: VideoDownloader
+Source: https://github.com/Andoromain/videodownloader
+
+Files: *
+Copyright: 2026 Ando RAZAFINANDRASANA
+License: GPL-3+
+ Logiciel libre, distribué sous la licence publique générale GNU, version 3
+ ou, à votre choix, toute version ultérieure. Aucune garantie.
+ .
+ Texte complet : /usr/share/common-licenses/GPL-3
+EOF
+
 # Icône du menu
 install -D -m 644 desktop/icons/videodownloader.svg \
   "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/videodownloader.svg"

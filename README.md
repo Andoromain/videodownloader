@@ -29,7 +29,7 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.2.2
+bash scripts/build_deb.sh 1.2.3
 sudo apt install ./dist/videodownloader_1.1_amd64.deb
 ```
 
@@ -148,8 +148,12 @@ cd backend
 pyinstaller --onefile main.py
 ```
 
-Le binaire résultant fonctionne sur la plateforme de build. Pour du vrai multiplateforme sans dépendance système, envisagez de réécrire le backend en Go (binaires statiques natifs pour Windows/Linux/macOS).
+Le binaire résultant fonctionne sur la plateforme de build.
 
 ## Licence
 
-Ce projet est un logiciel original. `aria2` reste sous sa licence d'origine (GPLv2).
+Copyright (C) 2026 Ando RAZAFINANDRASANA
+
+VideoDownloader est un logiciel libre, distribué sous la [licence publique générale GNU, version 3](LICENSE) ou, à votre choix, toute version ultérieure. Il est fourni sans aucune garantie.
+
+`aria2`, `yt-dlp`, `ffmpeg` et PyQt5 sont des logiciels séparés, sous leurs propres licences.
