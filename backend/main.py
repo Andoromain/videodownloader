@@ -27,12 +27,18 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
 
+import security
+import validation
+
 ARIA2_PORT = int(os.environ.get("ARIA2_PORT", "6800"))
-ARIA2_SECRET = os.environ.get("ARIA2_SECRET", "")
-# Local uniquement par défaut : l'API n'a pas d'authentification.
+ARIA2_SECRET = security.aria2_secret()
+API_TOKEN = security.api_token()
 BACKEND_HOST = os.environ.get("BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "./downloads")
+ALLOWED_HOSTS = security.allowed_hosts(BACKEND_PORT)
+MAX_BODY_BYTES = 1024 * 1024
+PUBLIC_API_PATHS = ("/api/version",)
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
 ARIA2_BIN = os.environ.get("ARIA2_BIN", "aria2c")
 RPC_ENDPOINT = f"http://127.0.0.1:{ARIA2_PORT}/jsonrpc"
@@ -74,6 +80,7 @@ def ensure_category_dir(cat_name):
         cats = _load_categories()
         cat = cats.get(cat_name, cats["default"])
         path = cat.get("path", os.path.join(DOWNLOAD_DIR, cat_name))
+    path = validation.folder(path, DOWNLOAD_DIR)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -90,7 +97,7 @@ def aria2_call(method, *params):
         "jsonrpc": "2.0",
         "id": rid,
         "method": method,
-        "params": list(params),
+        "params": [f"token:{ARIA2_SECRET}", *params],
     }
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(RPC_ENDPOINT, data=data,
@@ -104,7 +111,10 @@ def aria2_call(method, *params):
         return None, str(e)
     obj = json.loads(body)
     if "error" in obj and obj["error"]:
-        return None, obj["error"].get("message", "unknown aria2 error")
+        message = obj["error"].get("message", "unknown aria2 error")
+        if message == "Unauthorized":
+            message = f"un autre aria2c occupe le port {ARIA2_PORT}"
+        return None, message
     return obj.get("result"), None
 
 
@@ -212,6 +222,16 @@ def grab_site(url, max_depth=2, max_files=100, category="default"):
 # ---------------------------------------------------------------------------
 # API Handlers
 # ---------------------------------------------------------------------------
+ACTIONS = {
+    "pause": "aria2.pause",
+    "resume": "aria2.unpause",
+    "start": "aria2.unpause",
+    "remove": "aria2.remove",
+    "force-remove": "aria2.forceRemove",
+    "purge": "aria2.removeDownloadResult",
+}
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -222,26 +242,65 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods",
-                         "GET, POST, OPTIONS, DELETE")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self._send_json({"ok": True}, 200)
+    def _refusal(self, path):
+        """Renvoie (statut, message) si la requête doit être refusée."""
+        if not security.host_allowed(self.headers.get("Host"), ALLOWED_HOSTS):
+            return 403, "hôte non autorisé"
+        if not security.origin_allowed(self.headers.get("Origin"),
+                                       ALLOWED_HOSTS):
+            return 403, "origine non autorisée"
+        if not path.startswith("/api") or path in PUBLIC_API_PATHS:
+            return None
+        if not security.token_valid(self.headers.get("Authorization"),
+                                    API_TOKEN):
+            return 401, "code de connexion absent ou invalide"
+        return None
 
-    def _read_body(self):
-        length = int(self.headers.get("Content-Length", 0))
-        return self.rfile.read(length)
-
-    def do_GET(self):
+    def _handle(self, route):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/")
-        qs = parse_qs(parsed.query)
+        refusal = self._refusal(path)
+        if refusal:
+            self._send_json({"error": refusal[1]}, refusal[0])
+            return
+        try:
+            route(path, parse_qs(parsed.query))
+        except validation.InvalidInput as err:
+            self._send_json({"error": str(err)}, 400)
 
+    def _read_json(self):
+        if self.headers.get_content_type() != "application/json":
+            raise validation.InvalidInput("Content-Type application/json requis")
+        length = validation.integer(self.headers.get("Content-Length", 0),
+                                    "Content-Length", 0, MAX_BODY_BYTES)
+        try:
+            data = json.loads(self.rfile.read(length))
+        except ValueError as err:
+            raise validation.InvalidInput("JSON invalide") from err
+        if not isinstance(data, dict):
+            raise validation.InvalidInput("objet JSON requis")
+        return data
+
+    def _send_result(self, err, **result):
+        if err:
+            self._send_json({"error": err}, 500)
+        else:
+            self._send_json({"ok": True, **result})
+
+    def do_GET(self):
+        self._handle(self._get)
+
+    def do_POST(self):
+        self._handle(self._post)
+
+    def do_DELETE(self):
+        self._handle(self._delete)
+
+    def _get(self, path, _query):
         if path == "/api/version":
             self._send_json({
                 "name": "VideoDownloader Backend",
@@ -287,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/api/download/"):
-            gid = path.split("/api/download/")[1]
+            gid = validation.gid(path.split("/api/download/")[1])
             info, err = aria2_call("aria2.tellStatus", gid,
                                    ["gid", "status", "totalLength",
                                     "completedLength", "downloadSpeed",
@@ -309,8 +368,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             frontend_dir = os.path.join(
                 os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
-        file_path = os.path.join(frontend_dir, path.lstrip("/"))
-        if os.path.isfile(file_path):
+        frontend_dir = os.path.realpath(frontend_dir)
+        file_path = os.path.realpath(
+            os.path.join(frontend_dir, path.lstrip("/")))
+        inside = file_path.startswith(frontend_dir + os.sep)
+        if inside and os.path.isfile(file_path):
             with open(file_path, "rb") as f:
                 content = f.read()
             ctype = "text/html"
@@ -330,179 +392,77 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send_json({"error": "not found"}, 404)
 
-    def do_POST(self):
-        parsed = urlparse(self.path)
-        path = parsed.path.rstrip("/")
-        qs = parse_qs(parsed.query)
+    def _post(self, path, query):
+        routes = {
+            "/api/download": self._add_download,
+            "/api/categories": self._add_category,
+            "/api/global-option": self._set_global_option,
+            "/api/site-grab": self._grab_site,
+        }
+        if path in routes:
+            routes[path](self._read_json())
+        elif path.startswith("/api/download/"):
+            self._run_action(path.split("/api/download/")[1],
+                             query.get("action", [""])[0])
+        else:
+            self._send_json({"error": "not found"}, 404)
 
-        if path == "/api/download":
-            body = self._read_body()
-            try:
-                data = json.loads(body)
-            except Exception:
-                self._send_json({"error": "invalid json"}, 400)
-                return
-
-            urls = data.get("urls", [])
-            if not urls:
-                self._send_json({"error": "urls required"}, 400)
-                return
-
-            category = data.get("category", "default")
-            options = {
-                "dir": ensure_category_dir(category),
-            }
-            if data.get("out"):
-                options["out"] = data["out"]
-            if data.get("max_connections"):
-                options["max-connection-per-server"] = str(data["max_connections"])
-            if data.get("split"):
-                options["split"] = str(data["split"])
-            if data.get("min_split_size"):
-                options["min-split-size"] = str(data["min_split_size"])
-            if data.get("max_tries"):
-                options["max-tries"] = str(data["max_tries"])
-            if data.get("continue") is not None:
-                options["continue"] = "true" if data["continue"] else "false"
-            bw = data.get("bandwidth_limit", "0")
-            if bw and bw != "0":
-                options["max-download-limit"] = str(bw)
-
-            run_at = data.get("schedule_at")
-            if run_at:
-                def do_add():
-                    aria2_call("aria2.addUri", urls, options)
-                _schedule_download(run_at, do_add)
-                self._send_json({
-                    "ok": True,
-                    "scheduled": True,
-                    "run_at": run_at,
-                    "category": category,
-                })
-                return
-
-            gid, err = aria2_call("aria2.addUri", urls, options)
-            if err:
-                self._send_json({"error": err}, 500)
-                return
-            self._send_json({"ok": True, "gid": gid, "category": category,
-                             "dir": options["dir"]})
+    def _add_download(self, data):
+        urls = validation.urls(data.get("urls"))
+        category = validation.category_name(data.get("category") or "default")
+        options = {**validation.download_options(data),
+                   "dir": ensure_category_dir(category)}
+        if data.get("schedule_at"):
+            run_at = validation.schedule(data["schedule_at"])
+            _schedule_download(
+                run_at, lambda: aria2_call("aria2.addUri", urls, options))
+            self._send_result(None, scheduled=True, run_at=run_at,
+                              category=category)
             return
+        gid, err = aria2_call("aria2.addUri", urls, options)
+        self._send_result(err, gid=gid, category=category, dir=options["dir"])
 
-        if path == "/api/categories":
-            body = self._read_body()
-            try:
-                data = json.loads(body)
-            except Exception:
-                self._send_json({"error": "invalid json"}, 400)
-                return
-            name = data.get("name")
-            cat_path = data.get("path")
-            bw = data.get("bandwidth_limit", "0")
-            if not name:
-                self._send_json({"error": "name required"}, 400)
-                return
-            with CATS_LOCK:
-                cats = _load_categories()
-                cats[name] = {
-                    "path": cat_path or os.path.join(DOWNLOAD_DIR, name),
-                    "bandwidth_limit": str(bw),
-                }
-                _save_categories(cats)
-            ensure_category_dir(name)
-            self._send_json({"ok": True, "category": cats[name]})
-            return
+    def _add_category(self, data):
+        name = validation.category_name(data.get("name"))
+        path = validation.folder(
+            data.get("path") or os.path.join(DOWNLOAD_DIR, name), DOWNLOAD_DIR)
+        category = {"path": path, "bandwidth_limit": validation.limit(
+            data.get("bandwidth_limit") or "0")}
+        with CATS_LOCK:
+            _save_categories({**_load_categories(), name: category})
+        ensure_category_dir(name)
+        self._send_result(None, category=category)
 
-        if path == "/api/global-option":
-            body = self._read_body()
-            try:
-                data = json.loads(body)
-            except Exception:
-                self._send_json({"error": "invalid json"}, 400)
-                return
-            key = data.get("key")
-            value = data.get("value")
-            if not key or value is None:
-                self._send_json({"error": "key and value required"}, 400)
-                return
-            _, err = aria2_call("aria2.changeGlobalOption", {key: value})
-            if err:
-                self._send_json({"error": err}, 500)
-                return
-            self._send_json({"ok": True, "key": key, "value": value})
-            return
+    def _set_global_option(self, data):
+        key, value = validation.global_option(data.get("key"),
+                                              data.get("value"))
+        _, err = aria2_call("aria2.changeGlobalOption", {key: value})
+        self._send_result(err, key=key, value=value)
 
-        if path == "/api/site-grab":
-            body = self._read_body()
-            try:
-                data = json.loads(body)
-            except Exception:
-                self._send_json({"error": "invalid json"}, 400)
-                return
-            url = data.get("url")
-            if not url:
-                self._send_json({"error": "url required"}, 400)
-                return
-            max_depth = int(data.get("max_depth", 2))
-            max_files = int(data.get("max_files", 100))
-            category = data.get("category", "default")
-            result = grab_site(url, max_depth=max_depth,
-                               max_files=max_files, category=category)
-            self._send_json({"ok": True, **result})
-            return
+    def _grab_site(self, data):
+        result = grab_site(
+            validation.url(data.get("url"), validation.SITE_SCHEMES),
+            max_depth=validation.integer(data.get("max_depth", 2), "max_depth",
+                                         1, validation.MAX_GRAB_DEPTH),
+            max_files=validation.integer(data.get("max_files", 100),
+                                         "max_files", 1,
+                                         validation.MAX_GRAB_FILES),
+            category=validation.category_name(
+                data.get("category") or "default"))
+        self._send_result(None, **result)
 
+    def _run_action(self, gid, action):
+        method = ACTIONS.get(action)
+        if not method:
+            raise validation.InvalidInput("action inconnue")
+        _, err = aria2_call(method, validation.gid(gid))
+        self._send_result(err, gid=gid)
+
+    def _delete(self, path, _query):
         if path.startswith("/api/download/"):
-            gid = path.split("/api/download/")[1]
-            action = qs.get("action", [""])[0]
-            method_map = {
-                "pause": "aria2.pause",
-                "resume": "aria2.unpause",
-                "start": "aria2.unpause",
-                "remove": "aria2.remove",
-                "force-remove": "aria2.forceRemove",
-                "purge": "aria2.removeDownloadResult",
-            }
-            method = method_map.get(action)
-            if not method:
-                self._send_json({"error": "unknown action"}, 400)
-                return
-            _, err = aria2_call(method, gid)
-            if err:
-                self._send_json({"error": err}, 500)
-                return
-            self._send_json({"ok": True, "gid": gid})
-            return
-
-        if path == "/api/files/select":
-            body = self._read_body()
-            try:
-                data = json.loads(body)
-            except Exception:
-                self._send_json({"error": "invalid json"}, 400)
-                return
-            gid = data.get("gid")
-            selected = data.get("selected", [])
-            if not gid:
-                self._send_json({"error": "gid required"}, 400)
-                return
-            self._send_json({"ok": True, "gid": gid,
-                             "note": "sélectivité partielle (aria2 limitation)"})
-            return
-
-        self._send_json({"error": "not found"}, 404)
-
-    def do_DELETE(self):
-        parsed = urlparse(self.path)
-        path = parsed.path.rstrip("/")
-        if path.startswith("/api/download/"):
-            gid = path.split("/api/download/")[1]
-            _, err = aria2_call("aria2.remove", gid)
-            if err:
-                self._send_json({"error": err}, 500)
-                return
-            self._send_json({"ok": True, "gid": gid})
-            return
-        self._send_json({"error": "not found"}, 404)
+            self._run_action(path.split("/api/download/")[1], "remove")
+        else:
+            self._send_json({"error": "not found"}, 404)
 
     def log_message(self, fmt, *args):
         print(f"[backend] {self.address_string()} - {fmt % args}")
@@ -526,6 +486,7 @@ def ensure_aria2_running():
 
     args = [
         ARIA2_BIN,
+        f"--conf-path={security.write_aria2_conf(ARIA2_SECRET)}",
         "--enable-rpc",
         "--rpc-listen-all=false",
         f"--rpc-listen-port={ARIA2_PORT}",
@@ -536,8 +497,6 @@ def ensure_aria2_running():
         "--min-split-size=1M",
         "--max-overall-download-limit=0",
     ]
-    if ARIA2_SECRET:
-        args.append(f"--rpc-secret={ARIA2_SECRET}")
 
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
@@ -578,6 +537,9 @@ def main():
         with ThreadingHTTPServer((BACKEND_HOST, BACKEND_PORT),
                                  Handler) as server:
             print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
+            print("[backend] Interface web : ajoutez #token=<code> à "
+                  "l'adresse. Code : "
+                  f"{os.path.join(security.config_dir(), security.TOKEN_FILE)}")
             print(f"[backend] Downloads: {os.path.abspath(DOWNLOAD_DIR)}")
             server.serve_forever()
     except KeyboardInterrupt:

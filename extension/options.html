@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>VideoDownloader — Connexion</title>
+<style>
+  body { font: 15px system-ui, sans-serif; color: #1f2933; max-width: 460px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 19px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid #cbd2d9; border-radius: 6px; font-family: monospace; }
+  button { margin-top: 12px; padding: 9px 18px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+  #state { margin-top: 12px; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1>Connecter l'extension à VideoDownloader</h1>
+<p>Dans l'application, ouvrez <b>Outils → Connecter l'extension…</b>, copiez le code, puis collez-le ici.</p>
+<form id="form">
+  <label for="token">Code de connexion</label>
+  <input id="token" type="password" autocomplete="off" required>
+  <button type="submit">Connecter</button>
+</form>
+<div id="state" role="status"></div>
+<script src="options.js"></script>
+</body>
+</html>

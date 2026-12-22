@@ -29,8 +29,8 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 0.6
-sudo apt install ./dist/videodownloader_0.6_amd64.deb
+bash scripts/build_deb.sh 0.7
+sudo apt install ./dist/videodownloader_0.7_amd64.deb
 ```
 
 Tests : `python3 -m unittest discover -s tests`
@@ -102,6 +102,15 @@ Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bur
 2. Activez le **Mode développeur**
 3. Cliquez **Charger l'extension non empaquetée**
 4. Sélectionnez le dossier `extension/`
+5. Dans l'application, ouvrez **Outils → Connecter l'extension…**, copiez le code et collez-le dans les options de l'extension
+
+## Sécurité
+
+- Le backend écoute sur `127.0.0.1` et exige un code (`Authorization: Bearer …`) pour toute l'API, sauf `/api/version`. Le code est créé au premier lancement dans `~/.config/videodownloader/api-token` (Windows : `%APPDATA%\videodownloader`), lisible par vous seul.
+- Les requêtes venant d'un site web (`Origin`) ou d'un nom d'hôte inconnu (`Host`) sont refusées. `BACKEND_ALLOWED_HOSTS` permet d'ajouter des noms.
+- Interface web : `run.sh` ouvre la page avec le code. Sinon, ouvrez `http://localhost:8090/#token=<code>` une fois.
+- Les catégories ne peuvent viser qu'un sous-dossier non caché du dossier personnel ou d'un disque externe. `DOWNLOAD_ROOTS` permet d'ajouter des dossiers.
+- `aria2c` est lancé avec son propre secret RPC.
 
 ## Utilisation
 

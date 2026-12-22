@@ -263,6 +263,40 @@ class GrabberDialog(QDialog):
         QMessageBox.critical(self, "Aspirateur de site", message)
 
 
+class ExtensionDialog(QDialog):
+    """Affiche le code à coller une fois dans l'extension du navigateur."""
+
+    def __init__(self, token, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Connecter l'extension")
+        self.setMinimumWidth(480)
+        self._token = token
+        steps = QLabel(
+            "1. Copiez le code ci-dessous.<br>"
+            "2. Dans le navigateur, ouvrez les options de l'extension "
+            "VideoDownloader.<br>"
+            "3. Collez le code, puis cliquez sur <b>Connecter</b>.")
+        steps.setWordWrap(True)
+        field = QLineEdit(token)
+        field.setReadOnly(True)
+        field.setEchoMode(QLineEdit.Password)
+        warning = QLabel("Ce code donne accès à vos téléchargements : "
+                         "ne le partagez pas.")
+        warning.setObjectName("muted")
+        self._copy = QPushButton("Copier le code")
+        self._copy.setObjectName("primary")
+        self._copy.clicked.connect(self._copy_token)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(12)
+        for widget in (steps, field, warning, self._copy):
+            layout.addWidget(widget)
+
+    def _copy_token(self):
+        QApplication.clipboard().setText(self._token)
+        self._copy.setText("Code copié")
+
+
 class LimitDialog(QDialog):
     def __init__(self, current_kb, parent=None):
         super().__init__(parent)

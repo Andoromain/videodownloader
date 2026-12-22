@@ -5,12 +5,14 @@ import subprocess
 import sys
 import time
 import urllib.request
+from functools import lru_cache
 
 BACKEND_NAME = "VideoDownloader Backend"
 BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
 BASE_URL = f"http://127.0.0.1:{BACKEND_PORT}"
-BACKEND_MAIN = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "backend", "main.py")
+BACKEND_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "backend")
+BACKEND_MAIN = os.path.join(BACKEND_DIR, "main.py")
 DOWNLOAD_DIR = os.path.abspath(os.path.expanduser(
     os.environ.get("DOWNLOAD_DIR", "~/downloads")))
 READY_TIMEOUT_S = 30
@@ -25,8 +27,22 @@ class BackendError(Exception):
     """Le backend n'a pas pu être démarré."""
 
 
+@lru_cache(maxsize=1)
+def api_token():
+    """Code partagé avec le backend, lu dans le même fichier privé."""
+    if BACKEND_DIR not in sys.path:
+        sys.path.append(BACKEND_DIR)
+    import security  # Module du backend, hors du dossier de l'application.
+    return security.api_token()
+
+
+def auth_headers():
+    return {"Authorization": f"Bearer {api_token()}"}
+
+
 def get_json(path, timeout=2):
-    with opener.open(BASE_URL + path, timeout=timeout) as resp:
+    request = urllib.request.Request(BASE_URL + path, headers=auth_headers())
+    with opener.open(request, timeout=timeout) as resp:
         return json.load(resp)
 
 

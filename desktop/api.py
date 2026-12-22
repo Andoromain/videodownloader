@@ -3,7 +3,7 @@ import json
 import urllib.error
 import urllib.request
 
-from backend_process import BASE_URL, opener
+from backend_process import BASE_URL, auth_headers, opener
 
 REQUEST_TIMEOUT_S = 15
 GRAB_TIMEOUT_S = 1800
@@ -25,7 +25,7 @@ def request(method, path, body=None, timeout=REQUEST_TIMEOUT_S):
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         BASE_URL + path, data=data, method=method,
-        headers={"Content-Type": "application/json"})
+        headers={**auth_headers(), "Content-Type": "application/json"})
     try:
         with opener.open(req, timeout=timeout) as resp:
             return json.load(resp)

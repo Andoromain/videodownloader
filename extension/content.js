@@ -64,45 +64,7 @@ function extractUrls() {
   return Array.from(candidates);
 }
 
-function sendToBackend(urls) {
-  if (!urls || urls.length === 0) return;
-
-  fetch("http://127.0.0.1:8090/api/download", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      urls: urls,
-      source: window.location.href,
-    }),
-  })
-    .then((r) => r.json())
-    .then((res) => {
-      if (res.ok) {
-        console.log("[VideoDownloader] Envoiyés au backend:", res.gid);
-      } else {
-        console.error("[VideoDownloader] Erreur backend:", res);
-      }
-    })
-    .catch((err) => {
-      console.warn(
-        "[VideoDownloader] Impossible de joindre le backend sur localhost:8090. " +
-        "Assurez-vous que l'application est démarrée."
-      );
-    });
-}
-
-// Écoute les messages du background script ou du popup
+// Le service worker envoie les adresses : la page ne voit jamais le code.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.action === "scan") {
-    const urls = extractUrls();
-    sendToBackend(urls);
-    sendResponse({ count: urls.length });
-    return true;
-  }
-  if (msg.action === "downloadUrl") {
-    // Clic-droit sur un lien / média
-    sendToBackend([msg.url]);
-    sendResponse({ count: 1 });
-    return true;
-  }
+  if (msg.action === "scan") sendResponse({ urls: extractUrls() });
 });

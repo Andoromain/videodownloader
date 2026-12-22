@@ -1,0 +1,148 @@
+"""Validation des données reçues par l'API."""
+import os
+import re
+from datetime import datetime
+from urllib.parse import urlparse
+
+DOWNLOAD_SCHEMES = ("http", "https", "ftp", "sftp", "magnet")
+SITE_SCHEMES = ("http", "https")
+GLOBAL_OPTIONS = ("max-overall-download-limit",)
+SHARED_ROOTS = ("/media", "/mnt", "/run/media", "/Volumes")
+MAX_URLS = 100
+MAX_URL_LENGTH = 8192
+MAX_NAME_LENGTH = 200
+MAX_CATEGORY_LENGTH = 64
+MAX_CONNECTIONS = 16
+MAX_TRIES = 100
+MAX_GRAB_DEPTH = 5
+MAX_GRAB_FILES = 1000
+_LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
+_GID = re.compile(r"[0-9a-fA-F]{1,16}")
+_FORBIDDEN = re.compile(r'[/\\\x00-\x1f\x7f]')
+
+
+class InvalidInput(ValueError):
+    """Donnée refusée ; le message est destiné à l'utilisateur."""
+
+
+def url(value, schemes=DOWNLOAD_SCHEMES):
+    if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
+        raise InvalidInput("adresse invalide")
+    try:
+        parsed = urlparse(value)
+    except ValueError as err:
+        raise InvalidInput("adresse invalide") from err
+    if parsed.scheme.lower() not in schemes:
+        raise InvalidInput("type d'adresse non pris en charge")
+    if parsed.scheme.lower() != "magnet" and not parsed.netloc:
+        raise InvalidInput("adresse invalide")
+    return value
+
+
+def urls(value):
+    if not isinstance(value, list) or not 0 < len(value) <= MAX_URLS:
+        raise InvalidInput(f"entre 1 et {MAX_URLS} adresses requises")
+    return [url(item) for item in value]
+
+
+def file_name(value, max_length=MAX_NAME_LENGTH, label="nom de fichier"):
+    """Un simple nom : ni dossier, ni fichier caché."""
+    if (not isinstance(value, str) or not value.strip()
+            or len(value) > max_length or value.startswith(".")
+            or _FORBIDDEN.search(value)):
+        raise InvalidInput(f"{label} invalide")
+    return value
+
+
+def category_name(value):
+    return file_name(value, MAX_CATEGORY_LENGTH, "nom de catégorie")
+
+
+def integer(value, label, minimum, maximum):
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as err:
+        raise InvalidInput(f"{label} : nombre requis") from err
+    if isinstance(value, bool) or not minimum <= number <= maximum:
+        raise InvalidInput(f"{label} : entre {minimum} et {maximum}")
+    return number
+
+
+def limit(value):
+    text = str(value)
+    if not _LIMIT.fullmatch(text):
+        raise InvalidInput("limite de vitesse invalide")
+    return text
+
+
+def schedule(value):
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as err:
+        raise InvalidInput("date de démarrage invalide") from err
+    if moment.tzinfo is not None:
+        moment = moment.astimezone().replace(tzinfo=None)
+    return moment.isoformat()
+
+
+def gid(value):
+    if not _GID.fullmatch(value):
+        raise InvalidInput("identifiant invalide")
+    return value
+
+
+def global_option(key, value):
+    if key not in GLOBAL_OPTIONS:
+        raise InvalidInput("réglage non modifiable")
+    return key, limit(value)
+
+
+def _allowed_roots():
+    extra = os.environ.get("DOWNLOAD_ROOTS", "").split(os.pathsep)
+    return [os.path.expanduser("~"), *SHARED_ROOTS, *filter(None, extra)]
+
+
+def folder(value, download_dir):
+    """Dossier de catégorie, liens symboliques résolus.
+
+    Accepté : dans le dossier de téléchargement, ou dans un sous-dossier non
+    caché du dossier personnel ou d'un disque externe. Le dossier personnel
+    lui-même est refusé : un fichier .profile y serait exécuté.
+    """
+    if not isinstance(value, str) or "\x00" in value:
+        raise InvalidInput("dossier invalide")
+    path = os.path.realpath(os.path.expanduser(value))
+    base = os.path.realpath(download_dir)
+    if path == base or path.startswith(base + os.sep):
+        return path
+    for root in _allowed_roots():
+        real_root = os.path.realpath(root)
+        if not path.startswith(real_root.rstrip(os.sep) + os.sep):
+            continue
+        parts = os.path.relpath(path, real_root).split(os.sep)
+        if not any(part.startswith(".") for part in parts):
+            return path
+    raise InvalidInput("dossier non autorisé")
+
+
+def download_options(data):
+    """Traduit la requête en options aria2, sans laisser passer les autres."""
+    options = {}
+    if data.get("out"):
+        options["out"] = file_name(data["out"])
+    for key, option in (("max_connections", "max-connection-per-server"),
+                        ("split", "split")):
+        if data.get(key):
+            options[option] = str(integer(data[key], key, 1, MAX_CONNECTIONS))
+    if data.get("max_tries"):
+        options["max-tries"] = str(
+            integer(data["max_tries"], "max_tries", 1, MAX_TRIES))
+    if data.get("min_split_size"):
+        options["min-split-size"] = limit(data["min_split_size"])
+    if data.get("continue") is not None:
+        options["continue"] = "true" if data["continue"] else "false"
+    if data.get("bandwidth_limit"):
+        speed = limit(data["bandwidth_limit"])
+        if speed != "0":
+            options["max-download-limit"] = speed
+    return options

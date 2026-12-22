@@ -146,11 +146,11 @@ https://exemple.com/fichier.mp4"></textarea>
       <div class="grid-2">
         <div class="form-row">
           <label>Connexions max (multi-connexion)</label>
-          <input type="number" id="addConnex" value="16" min="1" max="32">
+          <input type="number" id="addConnex" value="16" min="1" max="16">
         </div>
         <div class="form-row">
           <label>Split (nombre de fragments)</label>
-          <input type="number" id="addSplit" value="16" min="1" max="32">
+          <input type="number" id="addSplit" value="16" min="1" max="16">
         </div>
       </div>
       <div class="grid-2">
@@ -257,6 +257,24 @@ https://exemple.com/fichier.mp4"></textarea>
 
 <script>
 const BASE = "";
+const TOKEN_KEY = "vd-token";
+
+// Le code arrive par #token=… : cette partie de l'adresse n'est jamais envoyée.
+function readToken() {
+  const match = window.location.hash.match(/^#token=([\w-]+)$/);
+  if (match) {
+    localStorage.setItem(TOKEN_KEY, match[1]);
+    history.replaceState(null, "", window.location.pathname);
+  }
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+const TOKEN = readToken();
+
+// Les noms de fichiers viennent d'Internet : toujours les échapper.
+function esc(value) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(value ?? "").replace(/[&<>"']/g, (c) => entities[c]);
+}
 let downloads = { active: [], waiting: [], stopped: [] };
 let categories = { default: { path: "./downloads/default", bandwidth_limit: "0" } };
 
@@ -298,9 +316,12 @@ function showTab(name) {
 }
 
 async function fetchJSON(path, opts = {}) {
-  const res = await fetch(BASE + path, opts);
+  const headers = { ...(opts.headers || {}), "Authorization": `Bearer ${TOKEN}` };
+  const res = await fetch(BASE + path, { ...opts, headers });
   if (res.status === 204) return {};
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+  return data;
 }
 
 async function refresh() {
@@ -310,7 +331,7 @@ async function refresh() {
     checkCompletedDownloads(downloads);
   } catch (e) {
     console.error(e);
-    document.getElementById("emptyDownloads").textContent = "Impossible de joindre le backend. Démarrez-le avec `python backend/main.py`.";
+    document.getElementById("emptyDownloads").textContent = e.message;
     document.getElementById("emptyDownloads").style.display = "block";
   }
 }
@@ -346,14 +367,14 @@ function renderDownloads() {
     const row = document.createElement("tr");
     row.innerHTML = `
       <td>
-        <div style="font-weight:500;" title="${label}">${label}</div>
+        <div style="font-weight:500;" title="${esc(label)}">${esc(label)}</div>
         <div class="file-tree" style="margin-top:4px;">
-          ${(d.files || []).slice(0, 3).map(f => `<div class="file-item">• ${f.path || f.uris?.[0]?.uri || ""}</div>`).join("")}
+          ${(d.files || []).slice(0, 3).map(f => `<div class="file-item">• ${esc(f.path || f.uris?.[0]?.uri)}</div>`).join("")}
           ${d.files && d.files.length > 3 ? `<div class="file-item" style="color:#999;">… et ${d.files.length - 3} autre(s)</div>` : ""}
         </div>
       </td>
-      <td><span class="category-chip">${cat}</span></td>
-      <td><span class="status ${statusClass(status)}">${status}</span></td>
+      <td><span class="category-chip">${esc(cat)}</span></td>
+      <td><span class="status ${statusClass(status)}">${esc(status)}</span></td>
       <td>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%;"></div></div>
         <div class="size">${pct}%</div>
@@ -384,7 +405,7 @@ async function purgeAll() {
   if (!confirm("Supprimer tous les téléchargements terminés/erreurs ?")) return;
   const stopped = downloads.stopped || [];
   for (const d of stopped) {
-    try { await fetchJSON(`/api/download/${d.gid}?action=remove`, { method: "DELETE" }); } catch (e) {}
+    try { await fetchJSON(`/api/download/${d.gid}?action=purge`, { method: "POST" }); } catch (e) {}
   }
   refresh();
 }
@@ -456,10 +477,10 @@ function renderCategoriesTable() {
   for (const [name, cat] of Object.entries(categories)) {
     const row = document.createElement("tr");
     row.innerHTML = `
-      <td><b>${name}</b></td>
-      <td class="size">${cat.path}</td>
-      <td class="size">${cat.bandwidth_limit === "0" ? "illimité" : cat.bandwidth_limit + " KB/s"}</td>
-      <td class="actions"><button class="danger" onclick="deleteCategory('${name}')">Suppr.</button></td>
+      <td><b>${esc(name)}</b></td>
+      <td class="size">${esc(cat.path)}</td>
+      <td class="size">${cat.bandwidth_limit === "0" ? "illimité" : esc(cat.bandwidth_limit) + " KB/s"}</td>
+      <td class="actions"><button class="danger" data-name="${esc(name)}" onclick="deleteCategory(this.dataset.name)">Suppr.</button></td>
     `;
     tbody.appendChild(row);
   }
@@ -507,7 +528,7 @@ async function grabSite() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
-    document.getElementById("grabResult").innerHTML = `<div style="color:#1b5e20;">✓ ${res.queued} fichier(s) mis en file d'attente sur ${res.visited} page(s) visitée(s).</div>`;
+    document.getElementById("grabResult").innerHTML = `<div style="color:#1b5e20;">✓ ${esc(res.queued)} fichier(s) mis en file d'attente sur ${esc(res.visited)} page(s) visitée(s).</div>`;
     refresh();
   } catch (e) {
     alert("Erreur: " + (e.error || e.message));
@@ -538,7 +559,7 @@ async function showFiles(gid) {
         const div = document.createElement("div");
         div.className = "file-item";
         div.innerHTML = `<input type="checkbox" id="f-${gid}-${idx}" ${f.selected === "true" ? "checked" : ""}>
-          <label for="f-${gid}-${idx}">${f.path || f.uris?.[0]?.uri || ""}</label>
+          <label for="f-${gid}-${idx}">${esc(f.path || f.uris?.[0]?.uri)}</label>
           <span class="size">${fmtBytes(Number(f.length || 0))}</span>`;
         container.appendChild(div);
       });

@@ -32,10 +32,13 @@ for i in $(seq 1 20); do
   sleep 0.5
 done
 
+TOKEN="$(python3 -c "import sys; sys.path.insert(0, '$BACKEND_DIR'); import security; print(security.api_token())")"
+UI_URL="http://localhost:8090/#token=$TOKEN"
+
 if command -v xdg-open &>/dev/null; then
-  xdg-open http://localhost:8090 &
+  xdg-open "$UI_URL" &
 elif command -v open &>/dev/null; then
-  open http://localhost:8090 &
+  open "$UI_URL" &
 fi
 
 echo ""
