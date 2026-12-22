@@ -29,11 +29,14 @@ class SecretsTest(unittest.TestCase):
 
 
 class ProofTest(unittest.TestCase):
-    def test_proof_depends_on_token_and_challenge(self):
-        proof = security.server_proof("defi", "code")
-        self.assertTrue(security.proof_valid(proof, "defi", "code"))
-        for args in ((proof, "autre", "code"), (proof, "defi", "autre"),
-                     (None, "defi", "code"), ("é", "defi", "code")):
+    def test_proof_depends_on_token_challenge_and_port(self):
+        proof = security.server_proof("defi", "code", 8090)
+        self.assertTrue(security.proof_valid(proof, "defi", "code", 8090))
+        for args in ((proof, "autre", "code", 8090),
+                     (proof, "defi", "autre", 8090),
+                     (proof, "defi", "code", 8091),
+                     (None, "defi", "code", 8090),
+                     ("é", "defi", "code", 8090)):
             self.assertFalse(security.proof_valid(*args))
 
 

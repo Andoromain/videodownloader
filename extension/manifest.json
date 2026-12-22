@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoDownloader Detector",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Détecte les vidéos et flux HLS/DASH sur les pages et les envoie à l'application VideoDownloader. Menu contextuel clic-droit sur tout lien ou média.",
   "permissions": [
     "webRequest",

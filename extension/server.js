@@ -2,7 +2,8 @@
  * server.js — Vérifie l'identité de l'application avant de lui envoyer le code.
  * Partagé entre le service worker et la page de connexion.
  */
-const BASE_URL = "http://127.0.0.1:8090";
+const PORT = 8090;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
 const PROOF_PREFIX = "videodownloader-server:";
 
 function toHex(buffer) {
@@ -19,5 +20,5 @@ async function verifyServer(token) {
   const key = await crypto.subtle.importKey(
     "raw", encoder.encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const bytes = Uint8Array.from(proof.match(/../g), (pair) => parseInt(pair, 16));
-  return crypto.subtle.verify("HMAC", key, bytes, encoder.encode(PROOF_PREFIX + challenge));
+  return crypto.subtle.verify("HMAC", key, bytes, encoder.encode(`${PROOF_PREFIX}${PORT}:${challenge}`));
 }

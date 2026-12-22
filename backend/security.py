@@ -54,15 +54,20 @@ def api_token():
     return _load_or_create(TOKEN_FILE)
 
 
-def server_proof(challenge, token):
-    """Prouve que le serveur connaît le code, sans jamais le révéler."""
-    message = f"{PROOF_PREFIX}{challenge}".encode("utf-8")
+def server_proof(challenge, token, port):
+    """Prouve que le serveur connaît le code, sans jamais le révéler.
+
+    Le port empêche un imposteur de relayer la preuve d'un serveur qui
+    écoute ailleurs.
+    """
+    message = f"{PROOF_PREFIX}{port}:{challenge}".encode("utf-8")
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
-def proof_valid(proof, challenge, token):
+def proof_valid(proof, challenge, token, port):
     return isinstance(proof, str) and hmac.compare_digest(
-        proof.encode("utf-8"), server_proof(challenge, token).encode("utf-8"))
+        proof.encode("utf-8"), server_proof(
+            challenge, token, port).encode("utf-8"))
 
 
 def write_aria2_conf(secret):

@@ -272,7 +272,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/version":
             challenge = query.get("challenge", [""])[0]
             proof = {"proof": security.server_proof(
-                validation.challenge(challenge), API_TOKEN)} if challenge else {}
+                validation.challenge(challenge), API_TOKEN,
+                BACKEND_PORT)} if challenge else {}
             self._send_json({
                 **proof,
                 "name": "VideoDownloader Backend",

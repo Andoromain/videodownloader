@@ -53,7 +53,8 @@ def verify_server(timeout=2):
     with opener.open(url, timeout=timeout) as resp:
         info = json.load(resp)
     proof = info.get("proof") if isinstance(info, dict) else None
-    if not _security().proof_valid(proof, challenge, api_token()):
+    if not _security().proof_valid(
+            proof, challenge, api_token(), BACKEND_PORT):
         raise UntrustedServerError(
             f"le programme sur le port {BACKEND_PORT} n'est pas "
             "VideoDownloader, ou sa version est trop ancienne")
