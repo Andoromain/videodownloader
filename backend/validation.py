@@ -173,6 +173,18 @@ def is_video_id(value):
     return bool(_VIDEO_ID.fullmatch(value))
 
 
+def any_id(value):
+    """Identifiant d'un téléchargement, vidéo ou fichier."""
+    text = str(value or "")
+    return text if is_video_id(text) else gid(text)
+
+
+def boolean(value):
+    if not isinstance(value, bool):
+        raise InvalidInput("vrai ou faux attendu")
+    return value
+
+
 def choice(value, choices, label):
     if value not in choices:
         raise InvalidInput(f"{label} : valeur inconnue")

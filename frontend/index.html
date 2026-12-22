@@ -306,6 +306,27 @@ function esc(value) {
 let downloads = { active: [], waiting: [], stopped: [] };
 let categories = { default: { path: "./downloads/default", bandwidth_limit: "0" } };
 
+const SCAN_LABELS = {
+  pending: "analyse…", scanning: "analyse…", clean: "sain", threat: "menace",
+  incomplete: "non analysé", failed: "non analysé", kept: "menace gardée",
+  deleted: "supprimé",
+};
+
+async function decideThreat(gid, remove) {
+  const question = remove
+    ? "Supprimer définitivement le fichier signalé ?"
+    : "Garder ce fichier malgré l'alerte de l'antivirus ?";
+  if (!confirm(question)) return;
+  try {
+    await fetchJSON("/api/antivirus/decision", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gid, delete: remove }),
+    });
+  } catch (e) { alert("Erreur: " + (e.error || e.message)); }
+  refresh();
+}
+
 function statusClass(status) {
   switch ((status || "").toLowerCase()) {
     case "active": return "active";
@@ -404,19 +425,23 @@ function renderDownloads() {
         </div>
       </td>
       <td><span class="category-chip">${esc(cat)}</span></td>
-      <td><span class="status ${statusClass(status)}">${esc(status)}</span></td>
+      <td><span class="status ${d.scan?.status === "threat" ? "error" : statusClass(status)}">${esc(SCAN_LABELS[d.scan?.status] || status)}</span>
+        ${d.scan?.detail ? `<div class="size">${esc(d.scan.detail)}</div>` : ""}</td>
       <td>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%;"></div></div>
         <div class="size">${pct}%</div>
       </td>
-      <td class="size">${fmtSpeed(d.downloadSpeed)}</td>
+      <td class="size">${fmtSpeed(Number(d.downloadSpeed || 0))}</td>
       <td class="size">${fmtBytes(total || done)}</td>
       <td class="actions">
         ${status === "active"
           ? `<button onclick="action('${gid}','pause')">Pause</button>`
           : ["error", "removed"].includes(status)
           ? `<button onclick="action('${gid}','retry')">Réessayer</button>`
+          : status === "complete" ? ""
           : `<button onclick="action('${gid}','resume')">Reprendre</button>`}
+        ${d.scan?.status === "threat" ? `<button class="danger" onclick="decideThreat('${gid}', true)">Supprimer le fichier</button>
+          <button onclick="decideThreat('${gid}', false)">Garder</button>` : ""}
         <button onclick="showFiles('${gid}')">Fichiers</button>
         <button class="danger" onclick="action('${gid}','remove')">Suppr.</button>
       </td>

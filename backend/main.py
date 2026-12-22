@@ -24,6 +24,7 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
 
+import antivirus
 import engine
 import errors
 import security
@@ -48,6 +49,7 @@ CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
 _aria2 = Aria2(DOWNLOAD_DIR)
 _videos = Videos()
 _copies = TorrentCopies()
+_antivirus = antivirus.Antivirus()
 _scheduled_count = 0
 _scheduler_lock = threading.Lock()
 
@@ -330,10 +332,18 @@ class Handler(BaseHTTPRequestHandler):
                         # Lien magnet ou fichier .torrent déjà remplacé par
                         # le téléchargement qu'il décrit.
                         if not item.get("followedBy")]
+
+            def scanned(lst):
+                return [{**item, "scan": _antivirus.describe(item["gid"])}
+                        for item in lst]
+            finished = norm(stopped) + videos["stopped"]
+            if stopped is not None:
+                _antivirus.observe(finished)
             self._send_json({
                 "active": norm(active) + videos["active"],
                 "waiting": norm(waiting) + videos["waiting"],
-                "stopped": norm(stopped) + videos["stopped"],
+                "stopped": scanned(finished),
+                "threats": _antivirus.threats(),
                 "scheduled": _scheduled_count,
                 "aria2_error": err,
             })
@@ -347,6 +357,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/video/engine":
             self._send_json(engine.status())
+            return
+
+        if path == "/api/antivirus":
+            self._send_json(_antivirus.status())
             return
 
         if path == "/api/update":
@@ -415,6 +429,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/video": self._add_video,
             "/api/video/engine": self._install_engine,
             "/api/torrent/files": self._select_files,
+            "/api/antivirus": self._set_antivirus,
+            "/api/antivirus/scan": self._scan_file,
+            "/api/antivirus/decision": self._decide_threat,
         }
         if path == "/api/torrent":
             self._add_torrent(self._read_json(MAX_TORRENT_BODY))
@@ -489,6 +506,23 @@ class Handler(BaseHTTPRequestHandler):
                           streams=validation.streams(data.get("streams")),
                           title=validation.title(data.get("title")))
         self._send_result(None, gid=gid, category=category)
+
+    def _set_antivirus(self, data):
+        _antivirus.set_enabled(validation.boolean(data.get("enabled")))
+        self._send_result(None, **_antivirus.status())
+
+    def _scan_file(self, data):
+        gid = validation.any_id(data.get("gid"))
+        item = _videos.find(gid)
+        if item is None and not validation.is_video_id(gid):
+            item, _ = aria2_call("aria2.tellStatus", gid, [
+                "gid", "status", "files", "bittorrent"])
+        self._send_result(_antivirus.scan(item), gid=gid)
+
+    def _decide_threat(self, data):
+        gid = validation.any_id(data.get("gid"))
+        self._send_result(_antivirus.decide(
+            gid, delete=validation.boolean(data.get("delete"))), gid=gid)
 
     def _install_engine(self, _data):
         self._send_result(None, **engine.install())
@@ -567,6 +601,10 @@ def main():
             _aria2.start(state.aria2_path(BACKEND_PORT))
             _copies.restore(state.torrents_path(BACKEND_PORT))
             _videos.restore(state.videos_path(BACKEND_PORT))
+            _antivirus.start(
+                state.antivirus_path(BACKEND_PORT),
+                [item["gid"] for item in _videos.describe()["stopped"]
+                 if item["status"] == "complete"])
             print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
             print("[backend] Code de connexion : "
                   f"{os.path.join(security.config_dir(), security.TOKEN_FILE)}")
@@ -577,6 +615,7 @@ def main():
     except Aria2Error as err:
         sys.exit(f"[backend] {err}")
     finally:
+        _antivirus.stop()
         _videos.stop()
         _aria2.stop()
 

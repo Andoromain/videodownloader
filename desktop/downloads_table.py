@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QStyle, QStyledItemDelegate,
 import icons
 from columns import ColumnLayout
 
-COLUMNS = (("name", "Fichier", 260), ("status_label", "État", 105),
+COLUMNS = (("name", "Fichier", 260), ("status_label", "État", 125),
            ("percent", "Progression", 160), ("size", "Taille", 80),
            ("speed", "Vitesse", 95), ("remaining", "Temps restant", 115),
            ("category", "Catégorie", 95))
@@ -43,7 +43,8 @@ class DownloadsModel(QAbstractTableModel):
         if role == Qt.DisplayRole:
             return row[COLUMNS[index.column()][0]]
         if role == Qt.ToolTipRole:
-            return row["error"] or row["path"] or row["name"]
+            return (row["error"] or row["note"] or row["path"]
+                    or row["name"])
         return None
 
     def set_rows(self, rows):
@@ -152,7 +153,7 @@ class RowDelegate(QStyledItemDelegate):
 
     @classmethod
     def _paint_status(cls, painter, area, row, colors):
-        color = QColor(colors.get(row["status"], colors["muted"]))
+        color = QColor(colors.get(row["status_color"], colors["muted"]))
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawEllipse(area.left(), area.center().y() - 3, 7, 7)

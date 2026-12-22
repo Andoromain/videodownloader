@@ -11,6 +11,7 @@ import addresses
 import api
 import autostart
 import icons
+from antivirus_ui import AntivirusDialog, ask_about_threat
 from backend_process import api_token, pending_downloads
 from dialogs import (AddDialog, CategoriesDialog, EngineDialog,
                      ExtensionDialog, GrabberDialog, LimitDialog)
@@ -46,6 +47,8 @@ class MainWindow(QMainWindow):
         self._add_dialog = None
         self._to_choose = frozenset()  # Torrents dont on attend la liste.
         self._choosing = False
+        self._postponed = frozenset()  # Menaces remises à plus tard.
+        self._threats = []
         self._global_limit = 0
         self.setWindowTitle("VideoDownloader")
         self.resize(1180, 680)
@@ -61,6 +64,12 @@ class MainWindow(QMainWindow):
         self._update_button.clicked.connect(
             lambda _checked: self._open_update())
         self._update_button.hide()
+        self._database_button = QPushButton("Base antivirus ancienne")
+        self._database_button.setToolTip("Voir comment la mettre à jour")
+        self._database_button.clicked.connect(
+            lambda _checked: self._show_antivirus())
+        self._database_button.hide()
+        self.statusBar().addPermanentWidget(self._database_button)
         self.statusBar().addPermanentWidget(self._update_button)
         self._build_content()
         self._build_actions()
@@ -73,6 +82,7 @@ class MainWindow(QMainWindow):
         self._update_timer = QTimer(self)
         self._update_timer.setInterval(UPDATE_CHECK_MS)
         self._update_timer.timeout.connect(self._check_update)
+        self._update_timer.timeout.connect(self._check_antivirus)
 
     # ---- Construction ----
     def _build_content(self):
@@ -130,6 +140,10 @@ class MainWindow(QMainWindow):
             "Réessayer", "retry", lambda: self._run("retry", api.RETRY_STATUSES))
         self._remove = self._action("Retirer", "remove",
                                     self._remove_selected, "Delete")
+        self._scan = self._action("Analyser avec l'antivirus", "shield",
+                                  self._scan_selected)
+        self._threat = self._action("Traiter la menace…", "error",
+                                    self._handle_selected_threat)
         self._files = self._action("Choisir les fichiers…", "files",
                                    self._choose_selected)
         self._open = self._action("Ouvrir le fichier", "file", self._open_file)
@@ -139,7 +153,7 @@ class MainWindow(QMainWindow):
                                    self._purge_all)
         self._table.addActions([self._open, self._folder, self._pause,
                                 self._resume, self._retry, self._files,
-                                self._remove])
+                                self._scan, self._threat, self._remove])
         self._build_toolbar()
         self._build_menus()
 
@@ -185,6 +199,8 @@ class MainWindow(QMainWindow):
         tools.addAction(self._action(
             "Extension du navigateur…", "link",
             lambda: ExtensionDialog(api_token(), self).exec_()))
+        tools.addAction(self._action("Antivirus…", "shield",
+                                     self._show_antivirus))
         tools.addAction(self._action("Moteur vidéo…", "resume",
                                      lambda: EngineDialog(self).exec_()))
         tools.addSeparator()
@@ -229,6 +245,7 @@ class MainWindow(QMainWindow):
         self.open_addresses(waiting)
         self._update_timer.start()
         self._check_update()
+        self._check_antivirus()
 
     # ---- Mise à jour ----
     def _check_update(self):
@@ -295,6 +312,49 @@ class MainWindow(QMainWindow):
         if len(rows) == 1 and not self._choosing:
             self._choose_files(rows[0])
 
+    # ---- Antivirus ----
+    def _check_antivirus(self):
+        def show(status):
+            self._database_button.setVisible(
+                status["installed"] and status["enabled"]
+                and (status["outdated"] or not status["database"]))
+        run_async(api.antivirus_status, show,
+                  lambda message: print(f"[desktop] {message}"))
+
+    def _show_antivirus(self):
+        AntivirusDialog(self).exec_()
+        self._check_antivirus()
+
+    def _show_new_threat(self):
+        if QApplication.activeModalWidget():
+            return
+        new = [threat for threat in self._threats
+               if threat["gid"] not in self._postponed]
+        if new:
+            self.show()  # Même en arrière-plan : la menace doit être vue.
+            self.raise_()
+            self._handle_threat(new[0])
+
+    def _handle_threat(self, threat):
+        gid = threat["gid"]
+        self._postponed = self._postponed | {gid}
+        delete = ask_about_threat(threat, self)
+        if delete is not None:
+            self._submit(lambda: api.decide_threat(gid, delete))
+
+    def _handle_selected_threat(self):
+        gids = [row["gid"] for row in self._table.selected_rows()]
+        for threat in self._threats:
+            if threat["gid"] in gids:
+                self._handle_threat(threat)
+                return
+
+    def _scan_selected(self):
+        gids = [r["gid"] for r in self._table.selected_rows()
+                if r["status"] == "complete" and r["scan"] != "deleted"]
+        self._postponed = self._postponed - set(gids)
+        self._submit(lambda: api.scan_files(gids))
+
     def _show_update(self, info):
         self._update_url = info.get("url") or ""
         self._update_button.setText(f"Version {info.get('latest')} disponible")
@@ -332,7 +392,9 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentIndex(1 if self._rows else 0)
         self._notify_completed()
         self._update_actions()
+        self._threats = downloads.get("threats", [])
         QTimer.singleShot(0, self._choose_new_torrent)
+        QTimer.singleShot(0, self._show_new_threat)
         if downloads.get("aria2_error"):
             self._status.setText(
                 f"aria2c ne répond pas : {downloads['aria2_error']}")
@@ -368,7 +430,14 @@ class MainWindow(QMainWindow):
             len(rows) == 1 and len(rows[0]["torrent_files"]) > 1
             and rows[0]["status"] not in api.FINISHED_STATUSES)
         self._folder.setEnabled(len(rows) == 1)
-        self._open.setEnabled(len(rows) == 1 and statuses == {"complete"})
+        self._open.setEnabled(
+            len(rows) == 1 and statuses == {"complete"}
+            and rows[0]["scan"] not in ("threat", "deleted"))
+        self._scan.setEnabled(any(
+            r["status"] == "complete" and r["scan"] != "deleted"
+            for r in rows))
+        self._threat.setEnabled(
+            len(rows) == 1 and rows[0]["scan"] == "threat")
         self._purge.setEnabled(any(
             r["status"] in api.FINISHED_STATUSES for r in self._rows))
 
@@ -414,7 +483,15 @@ class MainWindow(QMainWindow):
 
     def _open_file(self):
         rows = self._table.selected_rows()
-        if len(rows) == 1 and rows[0]["status"] == "complete":
+        if len(rows) != 1 or rows[0]["status"] != "complete":
+            return
+        scan = rows[0]["scan"]
+        if scan == "threat":
+            self._handle_selected_threat()
+        elif scan not in api.SCAN_RUNNING or QMessageBox.question(
+                self, "Analyse en cours",
+                "L'antivirus n'a pas fini d'analyser ce fichier.\n"
+                "Ouvrir quand même ?") == QMessageBox.Yes:
             self._open_path(rows[0]["path"])
 
     def _open_folder(self):

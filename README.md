@@ -20,15 +20,15 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 | Aspirateur de site (capture de site entier) | ✅ | ✅ (récursif, profondeur limitée) |
 | Support FTP, HTTPS, torrents, metalink | ✅ | ✅ (via aria2) |
 | Limite d'essais, split, connexions par serveur | ✅ | ✅ |
-| Antivirus intégré après téléchargement | ✅ | ❌ |
+| Antivirus après téléchargement | ✅ | ✅ (avec ClamAV) |
 
 ## Application de bureau (Linux)
 
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.4
-sudo apt install ./dist/videodownloader_1.4_amd64.deb
+bash scripts/build_deb.sh 1.5
+sudo apt install ./dist/videodownloader_1.5_amd64.deb
 ```
 
 Tests : `python3 -m unittest discover -s tests`
@@ -97,6 +97,8 @@ Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bur
 **Torrents** : dans **Ajouter**, collez un lien `magnet:` ou choisissez **Ouvrir un fichier torrent…**. Pendant le téléchargement, votre adresse IP est visible des autres participants et des morceaux leur sont envoyés. L'envoi s'arrête une fois le téléchargement terminé.
 
 Si le torrent contient plusieurs fichiers, l'application demande lesquels prendre. Le choix reste modifiable par un clic droit, **Choisir les fichiers…**. Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**.
+
+**Antivirus** : si [ClamAV](https://www.clamav.net) est installé (`sudo apt install clamav clamav-freshclam`), chaque fichier est analysé sur votre ordinateur à la fin du téléchargement. En cas de menace, l'application demande s'il faut supprimer ou garder le fichier. Une analyse utilise environ 1 Go de mémoire. Les fichiers de plus de 2 Go ne sont pas analysés. Réglage : **Outils → Antivirus…**.
 
 **Démarrer avec l'ordinateur** : option du menu **Outils**, désactivée au départ. L'application s'ouvre alors en arrière-plan, sans fenêtre.
 

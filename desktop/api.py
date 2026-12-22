@@ -21,6 +21,18 @@ STATUS_LABELS = {
     "active": "En cours", "waiting": "En attente", "paused": "En pause",
     "complete": "Terminé", "error": "Erreur", "removed": "Annulé",
 }
+# État de l'analyse : (libellé, couleur, explication).
+SCAN_LABELS = {
+    "pending": ("Analyse…", "active", "Analyse antivirus en attente"),
+    "scanning": ("Analyse…", "active", "Analyse antivirus en cours"),
+    "clean": ("Sain", "complete", "Aucune menace connue trouvée"),
+    "threat": ("Menace", "error", "Menace trouvée"),
+    "incomplete": ("Non analysé", "waiting", "Non analysé en entier"),
+    "failed": ("Non analysé", "waiting", "Analyse impossible"),
+    "kept": ("Menace gardée", "waiting", "Menace gardée à votre demande"),
+    "deleted": ("Supprimé", "removed", "Fichier supprimé, menace"),
+}
+SCAN_RUNNING = ("pending", "scanning")
 FINISHED_STATUSES = ("complete", "error", "removed")
 RETRY_STATUSES = ("error", "removed")
 
@@ -128,6 +140,24 @@ def check_update(force=False):
     return request("GET", "/api/update" + ("?force=1" if force else ""))
 
 
+def antivirus_status():
+    return request("GET", "/api/antivirus", timeout=ENGINE_TIMEOUT_S)
+
+
+def set_antivirus(enabled):
+    return request("POST", "/api/antivirus", {"enabled": enabled},
+                   timeout=ENGINE_TIMEOUT_S)
+
+
+def scan_files(gids):
+    for gid in gids:
+        request("POST", "/api/antivirus/scan", {"gid": gid})
+
+
+def decide_threat(gid, delete):
+    request("POST", "/api/antivirus/decision", {"gid": gid, "delete": delete})
+
+
 def set_global_limit(limit_kb):
     request("POST", "/api/global-option", {
         "key": "max-overall-download-limit", "value": to_aria2_limit(limit_kb)})
@@ -222,6 +252,19 @@ def _torrent_files(item):
             for file in item.get("files") or []]
 
 
+def _scan_columns(item):
+    """Remplace « Terminé » par le résultat de l'analyse, s'il y en a un."""
+    scan = item.get("scan") or {}
+    if scan.get("status") not in SCAN_LABELS:
+        return {"scan": "", "note": ""}
+    label, color, note = SCAN_LABELS[scan["status"]]
+    if scan.get("detail"):
+        note = f"{note} : {scan['detail']}"
+    columns = {"scan": scan["status"], "note": note, "status_label": label,
+               "status_color": color}
+    return {**columns, "error": note} if scan["status"] == "threat" else columns
+
+
 def to_row(item):
     """Convertit un téléchargement aria2 en ligne prête à afficher."""
     total = int(item.get("totalLength") or 0)
@@ -252,11 +295,13 @@ def to_row(item):
         "category": folder.rstrip("/").rsplit("/", 1)[-1],
         "error": item.get("errorMessage") or "",
         "status": status, "status_label": STATUS_LABELS.get(status, status),
+        "status_color": status,
         "percent": percent,
         # Taille finale inconnue : on montre ce qui est déjà reçu.
         "size": format_size(total or done) if total or done else "",
         "speed": f"{format_size(speed)}/s" if speed else "",
         "remaining": format_remaining(total, done, speed),
+        **_scan_columns(item),
     }
 
 

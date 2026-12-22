@@ -26,6 +26,10 @@ def torrents_path(port):
     return os.path.join(folder(), f"torrents-{port}.json")
 
 
+def antivirus_path(port):
+    return os.path.join(folder(), f"antivirus-{port}.json")
+
+
 def aria2_path(port):
     return os.path.join(folder(), f"aria2-{port}.txt")
 

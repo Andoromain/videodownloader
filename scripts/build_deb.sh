@@ -29,7 +29,7 @@ Priority: optional
 Architecture: amd64
 Depends: python3, aria2, python3-pyqt5, libqt5svg5, libglib2.0-bin, openssl
 Recommends: ffmpeg
-Suggests: nodejs
+Suggests: nodejs, clamav, clamav-freshclam
 Maintainer: Ando RAZAFINANDRASANA <45089281+Andoromain@users.noreply.github.com>
 Description: Gestionnaire de téléchargements multiplateforme inspiré d'IDM.
  Téléchargement multi-connexion avec reprise, détection de vidéo via extension
