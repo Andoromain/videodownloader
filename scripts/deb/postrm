@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  rm -f /var/lib/videodownloader/extension.crx
+fi
+if [ "$1" = "purge" ]; then
+  rm -f /var/lib/videodownloader/extension-key.pem
+  rmdir /var/lib/videodownloader 2>/dev/null || true
+fi

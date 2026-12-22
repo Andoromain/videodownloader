@@ -3,7 +3,8 @@
  * Seul ce script connaît le code de connexion : les pages web n'y ont pas accès.
  */
 
-importScripts("server.js");
+// Chrome lance un service worker ; Firefox charge server.js par le manifeste.
+if (typeof importScripts === "function") importScripts("server.js");
 
 const API_URL = `${BASE_URL}/api/download`;
 const MAX_URLS = 50;

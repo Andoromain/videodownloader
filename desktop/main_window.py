@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
                                      self._show_limit))
         tools.addSeparator()
         tools.addAction(self._action(
-            "Connecter l'extension…", "link",
+            "Extension du navigateur…", "link",
             lambda: ExtensionDialog(api_token(), self).exec_()))
         themes = self.menuBar().addMenu("&Affichage").addMenu("Thème")
         group = QActionGroup(self)

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ]; then
+  /usr/bin/python3 -EsB /usr/lib/videodownloader/desktop/extension_install.py withdraw ||
+    echo "VideoDownloader : déclaration de l'extension non retirée." >&2
+fi

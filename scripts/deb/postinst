@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  # Ne jamais exécuter ici un fichier de /usr/local/share/videodownloader : avant
+  # la 1.0, un compte ordinaire pouvait y écrire.
+  # Un échec ne doit pas empêcher d'utiliser l'application.
+  /usr/bin/python3 -EsB /usr/lib/videodownloader/desktop/extension_install.py declare >/dev/null ||
+    echo "VideoDownloader : extension non déclarée à Chrome." >&2
+fi

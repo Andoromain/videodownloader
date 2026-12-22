@@ -17,7 +17,7 @@ PKG_DIR="$DEB_DIR/${PKG_NAME}_${VERSION}_amd64"
 rm -rf "$DEB_DIR"
 mkdir -p "$PKG_DIR/DEBIAN"
 mkdir -p "$PKG_DIR/usr/local/bin"
-mkdir -p "$PKG_DIR/usr/local/share/videodownloader"
+mkdir -p "$PKG_DIR/usr/lib/videodownloader"
 mkdir -p "$PKG_DIR/usr/share/applications"
 
 # Contrôle .deb
@@ -27,7 +27,7 @@ Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: amd64
-Depends: python3, aria2, python3-pyqt5, libqt5svg5, libglib2.0-bin
+Depends: python3, aria2, python3-pyqt5, libqt5svg5, libglib2.0-bin, openssl
 Maintainer: Ando RAZAFINANDRASANA <45089281+Andoromain@users.noreply.github.com>
 Description: Gestionnaire de téléchargements multiplateforme inspiré d'IDM.
  Téléchargement multi-connexion avec reprise, détection de vidéo via extension
@@ -36,9 +36,14 @@ Description: Gestionnaire de téléchargements multiplateforme inspiré d'IDM.
 EOF
 
 # Copie des fichiers
-cp -r backend desktop extension README.md "$PKG_DIR/usr/local/share/videodownloader/"
+cp -r backend desktop extension README.md "$PKG_DIR/usr/lib/videodownloader/"
 
-find "$PKG_DIR/usr/local/share/videodownloader" -name __pycache__ -type d -prune -exec rm -rf {} +
+# Extension Firefox : présente seulement une fois signée par Mozilla.
+if [[ -f extension-signed/videodownloader.xpi ]]; then
+  cp -r extension-signed "$PKG_DIR/usr/lib/videodownloader/"
+fi
+
+find "$PKG_DIR/usr/lib/videodownloader" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Icône du menu
 install -D -m 644 desktop/icons/videodownloader.svg \
@@ -60,9 +65,15 @@ Type=Application
 Categories=Network;FileTransfer;
 EOF
 
+# Déclaration de l'extension à Chrome, signée avec une clé propre à la machine
+install -m 755 scripts/deb/postinst scripts/deb/prerm scripts/deb/postrm "$PKG_DIR/DEBIAN/"
+
 # Permissions DEBIAN
-chmod 755 "$PKG_DIR/DEBIAN"
+chmod 755 "$PKG_DIR" "$PKG_DIR/DEBIAN"
+
+# root exécute des fichiers du paquet : lui seul doit pouvoir les modifier.
+chmod -R u=rwX,go=rX "$PKG_DIR/usr"
 
 # Construction du .deb
-dpkg-deb --build "$PKG_DIR" "dist/${PKG_NAME}_${VERSION}_amd64.deb"
+dpkg-deb --root-owner-group --build "$PKG_DIR" "dist/${PKG_NAME}_${VERSION}_amd64.deb"
 echo "Paquet .deb créé: dist/${PKG_NAME}_${VERSION}_amd64.deb"

@@ -58,7 +58,8 @@ fi
 
 echo ""
 echo "=== Installation de l'extension navigateur ==="
-echo "1. Ouvrez chrome://extensions ou about:addons"
+echo "(Firefox : voir le README.)"
+echo "1. Ouvrez chrome://extensions"
 echo "2. Activez le « Mode développeur »"
 echo "3. Cliquez sur « Charger l'extension non empaquetée »"
 echo "4. Sélectionnez le dossier : $(pwd)/extension"

@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 import api
+import extension_install
 from tasks import run_async
 
 MAX_LIMIT_KB = 10_000_000
@@ -263,34 +264,80 @@ class GrabberDialog(QDialog):
         QMessageBox.critical(self, "Aspirateur de site", message)
 
 
+def _chrome_message():
+    if not extension_install.chrome_found():
+        return "Chrome n'est pas installé."
+    if extension_install.chrome_declared():
+        return ("Fermez toutes les fenêtres de Chrome, puis rouvrez-le. S'il "
+                "signale une nouvelle extension, cliquez sur <b>Activer</b>.")
+    return ("L'extension n'est pas déclarée à Chrome. Réinstallez le paquet "
+            "<b>.deb</b> de VideoDownloader.")
+
+
+def _firefox_message():
+    if not extension_install.firefox_found():
+        return "Firefox n'est pas installé."
+    if extension_install.firefox_ready():
+        return "Firefox s'ouvre et vous demande de confirmer l'ajout."
+    return ("Pas encore disponible : Firefox exige une extension signée par "
+            "Mozilla, et cette version n'en contient pas.")
+
+
 class ExtensionDialog(QDialog):
-    """Affiche le code à coller une fois dans l'extension du navigateur."""
+    """Installe l'extension du navigateur, puis donne le code à y coller."""
 
     def __init__(self, token, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Connecter l'extension")
-        self.setMinimumWidth(480)
+        self.setWindowTitle("Extension du navigateur")
+        self.setMinimumWidth(500)
         self._token = token
-        steps = QLabel(
-            "1. Copiez le code ci-dessous.<br>"
-            "2. Dans le navigateur, ouvrez les options de l'extension "
-            "VideoDownloader.<br>"
-            "3. Collez le code, puis cliquez sur <b>Connecter</b>.")
-        steps.setWordWrap(True)
-        field = QLineEdit(token)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(20, 20, 20, 16)
+        self._layout.setSpacing(12)
+        self._build_install()
+        self._build_connect()
+
+    def _add_text(self, text, name=None):
+        label = QLabel(text)
+        label.setWordWrap(True)
+        if name:
+            label.setObjectName(name)
+        self._layout.addWidget(label)
+
+    def _build_install(self):
+        self._add_text("1. Installer l'extension", "title")
+        self._add_text(f"<b>Chrome</b> : {_chrome_message()}")
+        self._add_text(f"<b>Firefox</b> : {_firefox_message()}")
+        if (extension_install.firefox_found()
+                and extension_install.firefox_ready()):
+            button = QPushButton("Installer dans Firefox")
+            button.setAutoDefault(False)
+            button.clicked.connect(self._install_firefox)
+            self._layout.addWidget(button)
+
+    def _build_connect(self):
+        self._add_text("2. Connecter l'extension", "title")
+        self._add_text(
+            "Copiez le code, puis cliquez sur l'icône de l'extension depuis "
+            "une page web. Collez-le dans la page qui s'ouvre et cliquez sur "
+            "<b>Connecter</b>. À faire une seule fois par navigateur.")
+        field = QLineEdit(self._token)
         field.setReadOnly(True)
         field.setEchoMode(QLineEdit.Password)
-        warning = QLabel("Ce code donne accès à vos téléchargements : "
-                         "ne le partagez pas.")
-        warning.setObjectName("muted")
+        self._layout.addWidget(field)
+        self._add_text("Ce code donne accès à vos téléchargements : "
+                       "ne le partagez pas.", "muted")
         self._copy = QPushButton("Copier le code")
         self._copy.setObjectName("primary")
         self._copy.clicked.connect(self._copy_token)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 16)
-        layout.setSpacing(12)
-        for widget in (steps, field, warning, self._copy):
-            layout.addWidget(widget)
+        self._layout.addWidget(self._copy)
+
+    def _install_firefox(self):
+        try:
+            extension_install.open_in_firefox()
+        except OSError as err:
+            QMessageBox.warning(self, "Extension du navigateur",
+                                f"Firefox n'a pas pu s'ouvrir : {err}")
 
     def _copy_token(self):
         QApplication.clipboard().setText(self._token)

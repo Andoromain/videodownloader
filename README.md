@@ -29,8 +29,8 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 0.9
-sudo apt install ./dist/videodownloader_0.9_amd64.deb
+bash scripts/build_deb.sh 1.0
+sudo apt install ./dist/videodownloader_1.0_amd64.deb
 ```
 
 Tests : `python3 -m unittest discover -s tests`
@@ -96,13 +96,23 @@ Le backend démarre sur `http://127.0.0.1:8090`. L'interface web s'ouvre automat
 
 Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bureau native (Qt 5), sans navigateur. La fermer arrête le backend ; si des téléchargements sont en cours, elle propose de les laisser continuer en arrière-plan. L'extension navigateur a besoin que l'application soit ouverte ou en arrière-plan.
 
-## Charger l'extension
+## Installer l'extension
 
-1. Ouvrez `chrome://extensions` (Chrome/Edge) ou `about:addons` → Extensions (Firefox)
-2. Activez le **Mode développeur**
-3. Cliquez **Charger l'extension non empaquetée**
-4. Sélectionnez le dossier `extension/`
-5. Dans l'application, ouvrez **Outils → Connecter l'extension…**, copiez le code et collez-le dans les options de l'extension
+**Chrome sous Linux** : le paquet `.deb` déclare l'extension. Fermez Chrome, rouvrez-le, puis cliquez sur **Activer** s'il le demande.
+
+**Firefox** : la version normale n'accepte que les extensions signées par Mozilla. Si le paquet contient la version signée, ouvrez **Outils → Extension du navigateur… → Installer dans Firefox**.
+
+**Autres cas** (Edge, Windows, macOS) : ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier `extension/`. Dans Firefox, `about:debugging#/runtime/this-firefox` permet un essai jusqu'à la fermeture du navigateur.
+
+Ensuite, dans l'application, ouvrez **Outils → Extension du navigateur…**, copiez le code et collez-le dans la page qui s'ouvre au premier clic sur l'icône de l'extension.
+
+### Signer l'extension pour Firefox
+
+1. Créez l'archive : `cd extension && zip -r ../dist/videodownloader-firefox.zip . -x '*.svg'`
+2. Sur <https://addons.mozilla.org/developers/>, envoyez-la en choisissant la distribution **On your own** (hors catalogue).
+3. Enregistrez le fichier signé sous `extension-signed/videodownloader.xpi`, puis reconstruisez le paquet `.deb`.
+
+Chaque nouvelle version de l'extension doit être signée à nouveau.
 
 ## Sécurité
 
@@ -110,6 +120,7 @@ Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bur
 - Les requêtes venant d'un site web (`Origin`) ou d'un nom d'hôte inconnu (`Host`) sont refusées. `BACKEND_ALLOWED_HOSTS` permet d'ajouter des noms.
 - Interface web : la page demande le code. `run.sh` l'affiche dans le terminal ; sinon, lisez le fichier `api-token`. Il est oublié à la fermeture de l'onglet.
 - L'application et l'extension vérifient l'identité du serveur (HMAC) avant de lui envoyer le code.
+- L'extension Chrome est signée à l'installation avec une clé créée sur la machine, lisible par root seul (`/var/lib/videodownloader`).
 - Les catégories ne peuvent viser qu'un sous-dossier non caché du dossier personnel ou d'un disque externe. `DOWNLOAD_ROOTS` permet d'ajouter des dossiers.
 - `aria2c` est lancé sur un port libre, avec un nouveau secret RPC à chaque démarrage.
 
