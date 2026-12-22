@@ -24,6 +24,17 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 
 \* aria2 ne propose pas d'API native de sélection de fichiers par index ; l'interface affiche la liste mais la désélection nécessite l'arrêt du téléchargement.
 
+## Application de bureau (Linux)
+
+Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
+
+```bash
+bash scripts/build_deb.sh 0.6
+sudo apt install ./dist/videodownloader_0.6_amd64.deb
+```
+
+Tests : `python3 -m unittest discover -s tests`
+
 ## Nouveautés v2.1
 
 - **Thème sombre / clair** — bascule depuis l'interface (mémorisé dans `localStorage`)
@@ -82,6 +93,8 @@ chmod +x run.sh
 ```
 
 Le backend démarre sur `http://localhost:8090`. L'interface web s'ouvre automatiquement.
+
+Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bureau native (Qt 5), sans navigateur. La fermer arrête le backend ; si des téléchargements sont en cours, elle propose de les laisser continuer en arrière-plan. L'extension navigateur a besoin que l'application soit ouverte ou en arrière-plan.
 
 ## Charger l'extension
 

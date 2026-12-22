@@ -19,7 +19,6 @@ mkdir -p "$PKG_DIR/DEBIAN"
 mkdir -p "$PKG_DIR/usr/local/bin"
 mkdir -p "$PKG_DIR/usr/local/share/videodownloader"
 mkdir -p "$PKG_DIR/usr/share/applications"
-mkdir -p "$PKG_DIR/usr/share/pixmaps"
 
 # Contrôle .deb
 cat > "$PKG_DIR/DEBIAN/control" <<EOF
@@ -28,7 +27,7 @@ Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: amd64
-Depends: python3, aria2
+Depends: python3, aria2, python3-pyqt5, libqt5svg5, libglib2.0-bin
 Maintainer: Ando RAZAFINANDRASANA <45089281+Andoromain@users.noreply.github.com>
 Description: Gestionnaire de téléchargements multiplateforme inspiré d'IDM.
  Téléchargement multi-connexion avec reprise, détection de vidéo via extension
@@ -37,17 +36,16 @@ Description: Gestionnaire de téléchargements multiplateforme inspiré d'IDM.
 EOF
 
 # Copie des fichiers
-cp -r backend frontend extension README.md run.sh setup.py "$PKG_DIR/usr/local/share/videodownloader/"
+cp -r backend desktop extension README.md "$PKG_DIR/usr/local/share/videodownloader/"
+
+find "$PKG_DIR/usr/local/share/videodownloader" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Icône du menu
-cp extension/icons/icon-128.png "$PKG_DIR/usr/share/pixmaps/videodownloader.png"
+install -D -m 644 desktop/icons/videodownloader.svg \
+  "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/videodownloader.svg"
 
 # Lanceur
-cat > "$PKG_DIR/usr/local/bin/videodownloader" <<'EOF'
-#!/bin/bash
-exec python3 /usr/local/share/videodownloader/backend/main.py "$@"
-EOF
-chmod +x "$PKG_DIR/usr/local/bin/videodownloader"
+install -m 755 scripts/videodownloader "$PKG_DIR/usr/local/bin/videodownloader"
 
 # Entrée menu
 cat > "$PKG_DIR/usr/share/applications/videodownloader.desktop" <<EOF
@@ -57,6 +55,7 @@ Comment=Gestionnaire de téléchargements inspiré d'IDM
 Exec=videodownloader
 Icon=videodownloader
 Terminal=false
+StartupWMClass=videodownloader
 Type=Application
 Categories=Network;FileTransfer;
 EOF

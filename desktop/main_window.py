@@ -1,0 +1,330 @@
+"""Fenêtre principale de VideoDownloader."""
+import os
+
+from PyQt5.QtCore import QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence
+from PyQt5.QtWidgets import (QAction, QActionGroup, QHBoxLayout, QLabel,
+                             QLineEdit, QMainWindow, QMessageBox, QPushButton,
+                             QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+
+import api
+import icons
+from backend_process import pending_downloads
+from dialogs import AddDialog, CategoriesDialog, GrabberDialog, LimitDialog
+from downloads_table import DownloadsTable
+from sidebar import Sidebar
+from tasks import run_async
+from theme import DARK, LIGHT, SYSTEM
+
+REFRESH_MS = 1000
+SEARCH_WIDTH = 220
+EMPTY_LOGO_SIZE = 72
+THEMES = (("Comme le système", SYSTEM),
+          ("Clair", LIGHT), ("Sombre", DARK))
+
+
+class MainWindow(QMainWindow):
+    quit_requested = pyqtSignal()
+    download_completed = pyqtSignal(str)
+
+    def __init__(self, backend, theme):
+        super().__init__()
+        self._backend = backend
+        self._theme = theme
+        self._icon_names = {}
+        self._rows = []
+        self._known_status = {}
+        self._refreshing = False
+        self._global_limit = 0
+        self.setWindowTitle("VideoDownloader")
+        self.resize(1180, 680)
+        self.setMinimumSize(940, 460)
+        self._table = DownloadsTable(theme)
+        self._sidebar = Sidebar(theme)
+        self._status = QLabel("Démarrage…")
+        self.statusBar().addWidget(self._status, 1)
+        self._build_content()
+        self._build_actions()
+        self._update_actions()
+        self._update_icons()
+        theme.changed.connect(self._update_icons)
+        self._timer = QTimer(self)
+        self._timer.setInterval(REFRESH_MS)
+        self._timer.timeout.connect(self.refresh)
+
+    # ---- Construction ----
+    def _build_content(self):
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._build_empty_page())
+        self._pages.addWidget(self._table)
+        self._sidebar.filter_changed.connect(self._table.filter.set_statuses)
+        content = QWidget()
+        layout = QHBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._sidebar)
+        layout.addWidget(self._pages, 1)
+        self.setCentralWidget(content)
+        self._table.selectionModel().selectionChanged.connect(
+            lambda *_args: self._update_actions())
+        self._table.doubleClicked.connect(lambda _index: self._open_file())
+
+    def _build_empty_page(self):
+        logo = QLabel()
+        logo.setPixmap(icons.app_pixmap(EMPTY_LOGO_SIZE))
+        title = QLabel("Aucun téléchargement")
+        title.setObjectName("title")
+        hint = QLabel("Ajoutez une adresse, ou utilisez l'extension du navigateur.")
+        hint.setObjectName("muted")
+        button = QPushButton("Ajouter un téléchargement")
+        button.setObjectName("primary")
+        button.clicked.connect(lambda _checked: self._show_add())
+        page = QWidget()
+        page.setObjectName("empty")
+        layout = QVBoxLayout(page)
+        layout.setSpacing(12)
+        layout.addStretch(2)
+        for widget in (logo, title, hint, button):
+            layout.addWidget(widget, 0, Qt.AlignHCenter)
+        layout.addStretch(3)
+        return page
+
+    def _action(self, text, icon_name, slot, shortcut=None):
+        action = QAction(text, self)
+        action.triggered.connect(lambda _checked: slot())
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+            action.setToolTip(f"{text} ({action.shortcut().toString()})")
+        self._icon_names[action] = icon_name
+        return action
+
+    def _build_actions(self):
+        self._add = self._action("Ajouter", "add", self._show_add, "Ctrl+N")
+        self._pause = self._action(
+            "Pause", "pause", lambda: self._run("pause", ("active", "waiting")))
+        self._resume = self._action(
+            "Reprendre", "resume", lambda: self._run("resume", ("paused",)))
+        self._remove = self._action("Retirer", "remove",
+                                    self._remove_selected, "Delete")
+        self._open = self._action("Ouvrir le fichier", "file", self._open_file)
+        self._folder = self._action("Dossier", "folder", self._open_folder)
+        self._folder.setToolTip("Ouvrir le dossier du fichier")
+        self._purge = self._action("Vider les terminés", "clean",
+                                   self._purge_all)
+        self._table.addActions([self._open, self._folder, self._pause,
+                                self._resume, self._remove])
+        self._build_toolbar()
+        self._build_menus()
+
+    def _build_toolbar(self):
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("Rechercher un fichier")
+        self._search.setClearButtonEnabled(True)
+        self._search.setFixedWidth(SEARCH_WIDTH)
+        self._search.textChanged.connect(self._table.filter.set_text)
+        self._search_icon = self._search.addAction(
+            QIcon(), QLineEdit.LeadingPosition)
+        self._icon_names[self._search_icon] = "search"
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        toolbar = self.addToolBar("Actions")
+        toolbar.setMovable(False)
+        toolbar.setContextMenuPolicy(Qt.PreventContextMenu)
+        toolbar.setIconSize(QSize(18, 18))
+        toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        toolbar.addAction(self._add)
+        toolbar.widgetForAction(self._add).setObjectName("primary")
+        toolbar.addSeparator()
+        toolbar.addActions([self._pause, self._resume, self._remove])
+        toolbar.addSeparator()
+        toolbar.addActions([self._folder, self._purge])
+        toolbar.addWidget(spacer)
+        toolbar.addWidget(self._search)
+
+    def _build_menus(self):
+        files = self.menuBar().addMenu("&Fichier")
+        files.addActions([self._add, self._purge])
+        files.addSeparator()
+        files.addAction(self._action("Quitter", "quit", self.close, "Ctrl+Q"))
+        tools = self.menuBar().addMenu("&Outils")
+        tools.addAction(self._action("Catégories…", "tag",
+                                     self._show_categories))
+        tools.addAction(self._action("Aspirateur de site…", "globe",
+                                     self._show_grabber))
+        tools.addAction(self._action("Vitesse globale…", "speed",
+                                     self._show_limit))
+        themes = self.menuBar().addMenu("&Affichage").addMenu("Thème")
+        group = QActionGroup(self)
+        for text, mode in THEMES:
+            action = QAction(text, group)
+            action.setCheckable(True)
+            action.setChecked(self._theme.mode == mode)
+            action.triggered.connect(
+                lambda _checked, value=mode: self._theme.set_mode(value))
+            themes.addAction(action)
+
+    def _update_icons(self):
+        colors = self._theme.colors
+        for action, name in self._icon_names.items():
+            color = "#ffffff" if action is self._add else colors["muted"]
+            action.setIcon(icons.icon(name, color, colors["disabled"]))
+
+    # ---- Actualisation ----
+    def start(self):
+        self._timer.start()
+        self.refresh()
+
+    def refresh(self):
+        if self._refreshing:
+            return
+        self._refreshing = True
+        run_async(api.list_downloads, self._on_downloads, self._on_offline)
+
+    def _on_downloads(self, downloads):
+        self._refreshing = False
+        self._rows = api.to_rows(downloads)
+        self._table.set_rows(self._rows)
+        self._sidebar.set_rows(self._rows)
+        self._pages.setCurrentIndex(1 if self._rows else 0)
+        self._notify_completed()
+        self._update_actions()
+        if downloads.get("aria2_error"):
+            self._status.setText(
+                f"aria2c ne répond pas : {downloads['aria2_error']}")
+            return
+        speed = sum(int(d.get("downloadSpeed") or 0)
+                    for d in downloads.get("active", []))
+        parts = [f"{len(downloads.get('active', []))} en cours",
+                 f"{len(downloads.get('waiting', []))} en attente",
+                 f"{downloads.get('scheduled', 0)} planifié(s)",
+                 f"{api.format_size(speed)}/s"]
+        self._status.setText("   •   ".join(parts))
+
+    def _on_offline(self, message):
+        self._refreshing = False
+        self._status.setText(message)
+
+    def _notify_completed(self):
+        previous = self._known_status
+        self._known_status = {r["gid"]: r["status"] for r in self._rows}
+        for row in self._rows:
+            if row["status"] == "complete" and previous.get(
+                    row["gid"], "complete") != "complete":
+                self.download_completed.emit(row["name"])
+
+    def _update_actions(self):
+        rows = self._table.selected_rows()
+        statuses = {row["status"] for row in rows}
+        self._pause.setEnabled(bool(statuses & {"active", "waiting"}))
+        self._resume.setEnabled("paused" in statuses)
+        self._remove.setEnabled(bool(rows))
+        self._folder.setEnabled(len(rows) == 1)
+        self._open.setEnabled(len(rows) == 1 and statuses == {"complete"})
+        self._purge.setEnabled(any(
+            r["status"] in api.FINISHED_STATUSES for r in self._rows))
+
+    # ---- Actions ----
+    def _submit(self, func):
+        run_async(func, lambda _result: self.refresh(), self._show_error)
+
+    def _show_error(self, message):
+        QMessageBox.critical(self, "VideoDownloader", message)
+        self.refresh()
+
+    def _run(self, action, statuses):
+        gids = [r["gid"] for r in self._table.selected_rows()
+                if r["status"] in statuses]
+        self._submit(lambda: api.run_action(action, gids))
+
+    def _remove_selected(self):
+        rows = self._table.selected_rows()
+        finished = [r["gid"] for r in rows
+                    if r["status"] in api.FINISHED_STATUSES]
+        running = [r["gid"] for r in rows if r["gid"] not in finished]
+        if running and QMessageBox.question(
+                self, "Retirer",
+                f"Annuler {len(running)} téléchargement(s) non terminé(s) ?\n"
+                "Les fichiers restent sur le disque.") != QMessageBox.Yes:
+            return
+
+        def remove():
+            api.run_action("remove", running)
+            api.run_action("purge", finished)
+        self._submit(remove)
+
+    def _purge_all(self):
+        gids = [r["gid"] for r in self._rows
+                if r["status"] in api.FINISHED_STATUSES]
+        self._submit(lambda: api.run_action("purge", gids))
+
+    def _open_path(self, path):
+        if not os.path.exists(path):
+            self._show_error(f"Introuvable : {path}")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(path)))
+
+    def _open_file(self):
+        rows = self._table.selected_rows()
+        if len(rows) == 1 and rows[0]["status"] == "complete":
+            self._open_path(rows[0]["path"])
+
+    def _open_folder(self):
+        rows = self._table.selected_rows()
+        if len(rows) == 1:
+            self._open_path(rows[0]["folder"])
+
+    # ---- Boîtes de dialogue ----
+    def _with_categories(self, show):
+        run_async(api.list_categories, show, self._show_error)
+
+    def _show_add(self):
+        def show(categories):
+            if AddDialog(categories, self).exec_():
+                self.refresh()
+        self._with_categories(show)
+
+    def _show_grabber(self):
+        self._with_categories(
+            lambda categories: GrabberDialog(categories, self).exec_())
+
+    def _show_categories(self):
+        CategoriesDialog(self).exec_()
+
+    def _show_limit(self):
+        dialog = LimitDialog(self._global_limit, self)
+        if dialog.exec_():
+            self._global_limit = dialog.value()
+            limit = self._global_limit
+            self._submit(lambda: api.set_global_limit(limit))
+
+    # ---- Fermeture ----
+    def closeEvent(self, event):
+        pending = pending_downloads() if self._backend.owned else 0
+        choice = "quit" if pending == 0 else self._ask_close(pending)
+        if choice == "quit":
+            self._timer.stop()
+            event.accept()
+            self.quit_requested.emit()
+            return
+        event.ignore()
+        if choice == "background":
+            self.hide()
+
+    def _ask_close(self, pending):
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Quitter VideoDownloader")
+        box.setText("Des téléchargements sont peut-être en cours"
+                    if pending is None
+                    else f"Téléchargements non terminés : {pending}")
+        box.setInformativeText(
+            "En arrière-plan, ils continuent : cliquez sur l'icône "
+            "VideoDownloader pour rouvrir la fenêtre. Quitter les interrompt.")
+        box.addButton("Annuler", QMessageBox.RejectRole)
+        leave = box.addButton("Quitter", QMessageBox.DestructiveRole)
+        background = box.addButton("Continuer en arrière-plan",
+                                   QMessageBox.AcceptRole)
+        box.setDefaultButton(background)
+        box.exec_()
+        return {leave: "quit", background: "background"}.get(
+            box.clickedButton(), "cancel")

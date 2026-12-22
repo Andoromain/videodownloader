@@ -14,19 +14,23 @@ Fonctionnalités :
 """
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
 
-ARIA2_PORT = 6800
+ARIA2_PORT = int(os.environ.get("ARIA2_PORT", "6800"))
 ARIA2_SECRET = os.environ.get("ARIA2_SECRET", "")
+# Local uniquement par défaut : l'API n'a pas d'authentification.
+BACKEND_HOST = os.environ.get("BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "./downloads")
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
@@ -35,7 +39,7 @@ RPC_ENDPOINT = f"http://127.0.0.1:{ARIA2_PORT}/jsonrpc"
 
 _rpc_id = 0
 _rpc_id_lock = threading.Lock()
-_scheduler_threads = {}
+_scheduled_count = 0
 _scheduler_lock = threading.Lock()
 
 
@@ -94,6 +98,8 @@ def aria2_call(method, *params):
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             body = resp.read()
+    except urllib.error.HTTPError as e:
+        body = e.read()  # aria2 décrit l'erreur dans le corps de la réponse.
     except Exception as e:
         return None, str(e)
     obj = json.loads(body)
@@ -105,6 +111,12 @@ def aria2_call(method, *params):
 # ---------------------------------------------------------------------------
 # Scheduler (téléchargements planifiés)
 # ---------------------------------------------------------------------------
+def _add_scheduled(delta):
+    global _scheduled_count
+    with _scheduler_lock:
+        _scheduled_count += delta
+
+
 def _schedule_download(run_at, callback):
     def worker():
         try:
@@ -119,7 +131,10 @@ def _schedule_download(run_at, callback):
             callback()
         except Exception as e:
             print(f"[scheduler] error: {e}")
+        finally:
+            _add_scheduled(-1)
 
+    _add_scheduled(1)
     t = threading.Thread(target=worker, daemon=True)
     t.start()
     return t
@@ -240,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/downloads":
-            active, _ = aria2_call("aria2.tellActive", 0, 500,
+            active, err = aria2_call("aria2.tellActive",
                                    ["gid", "status", "totalLength",
                                     "completedLength", "downloadSpeed",
                                     "uploadSpeed", "files", "dir",
@@ -260,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
                 "active": norm(active),
                 "waiting": norm(waiting),
                 "stopped": norm(stopped),
+                "scheduled": _scheduled_count,
+                "aria2_error": err,
             })
             return
 
@@ -443,7 +460,7 @@ class Handler(BaseHTTPRequestHandler):
                 "start": "aria2.unpause",
                 "remove": "aria2.remove",
                 "force-remove": "aria2.forceRemove",
-                "purge": "aria2.purge",
+                "purge": "aria2.removeDownloadResult",
             }
             method = method_map.get(action)
             if not method:
@@ -524,6 +541,15 @@ def ensure_aria2_running():
 
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
+    try:
+        _wait_aria2_ready()
+    except KeyboardInterrupt:
+        proc.terminate()
+        raise
+    return proc
+
+
+def _wait_aria2_ready():
     for _ in range(20):
         time.sleep(0.5)
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -532,25 +558,31 @@ def ensure_aria2_running():
             s.connect(("127.0.0.1", ARIA2_PORT))
             s.close()
             print("[backend] aria2c started and RPC ready")
-            return proc
+            return
         except Exception:
             s.close()
     print("[backend] aria2c started but RPC port not reachable yet")
-    return proc
+
+
+def _raise_interrupt(_signum, _frame):
+    raise KeyboardInterrupt
 
 
 def main():
+    # SIGTERM passe par le même arrêt propre que Ctrl+C (arrête aussi aria2c).
+    signal.signal(signal.SIGTERM, _raise_interrupt)
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    aria2_proc = ensure_aria2_running()
-    server = ThreadingHTTPServer(("0.0.0.0", BACKEND_PORT), Handler)
-    print(f"[backend] Listening on http://0.0.0.0:{BACKEND_PORT}")
-    print(f"[backend] Downloads: {os.path.abspath(DOWNLOAD_DIR)}")
+    aria2_proc = None
     try:
-        server.serve_forever()
+        aria2_proc = ensure_aria2_running()
+        with ThreadingHTTPServer((BACKEND_HOST, BACKEND_PORT),
+                                 Handler) as server:
+            print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
+            print(f"[backend] Downloads: {os.path.abspath(DOWNLOAD_DIR)}")
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
         if aria2_proc:
             aria2_proc.terminate()
 

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Lanceur du menu : ouvre l'application Qt, qui démarre le backend si besoin.
+# Python du système obligatoire : PyQt5 y est installé par apt.
+exec /usr/bin/python3 "${VIDEODOWNLOADER_DIR:-/usr/local/share/videodownloader}/desktop/app.py" "$@"
