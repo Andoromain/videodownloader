@@ -1,128 +1,126 @@
 # VideoDownloader
 
-Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **aria2** avec un **détecteur de vidéo** pour navigateur.
+Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comprend une application de bureau pour Linux, une page web pour Windows et macOS, et une extension pour le navigateur.
 
-## Fonctionnalités (v2.0)
+**[Télécharger la dernière version](https://github.com/Andoromain/videodownloader/releases/latest)**
 
-| Fonctionnalité | IDM | VideoDownloader |
+## Fonctionnalités
+
+| Fonctionnalité | Application Linux | Page web (Windows, macOS, Linux) |
 |---|---|---|
-| Téléchargement multi-connexion (segmentation) | ✅ | ✅ |
-| Reprise de téléchargement interrompu | ✅ | ✅ |
-| Détection vidéo sur page web (extension) | ✅ | ✅ |
-| Menu contextuel clic-droit (liens, média) | ✅ | ✅ |
-| Interface de gestion des téléchargements | ✅ | ✅ |
-| Pause / reprise / suppression | ✅ | ✅ |
-| Multiplateforme (Win/Linux/macOS) | ❌ Windows seulement | ✅ |
-| Catégories avec dossiers dédiés | ✅ | ✅ |
-| Limite de bande passante (globale + par téléchargement) | ✅ | ✅ |
-| Téléchargements planifiés | ✅ | ✅ |
-| Sélection individuelle des fichiers (multi-fichier) | ✅ | ✅ (torrents) |
-| Aspirateur de site (capture de site entier) | ✅ | ✅ (récursif, profondeur limitée) |
-| Support FTP, HTTPS, torrents, metalink | ✅ | ✅ (via aria2) |
-| Limite d'essais, split, connexions par serveur | ✅ | ✅ |
-| Antivirus après téléchargement | ✅ | ✅ (avec ClamAV) |
+| Téléchargement en plusieurs connexions, pause et reprise | ✅ | ✅ |
+| Adresses HTTP, HTTPS, FTP et SFTP | ✅ | ✅ |
+| Torrents et liens magnet, avec choix des fichiers | ✅ | ✅ |
+| Vidéos de YouTube et d'autres sites | ✅ | ❌ (moteur vidéo non installable depuis la page) |
+| Catégories, limite de vitesse, téléchargements planifiés | ✅ | ✅ |
+| Aspirateur de site (profondeur limitée) | ✅ | ✅ |
+| Liste conservée après fermeture, bouton **Réessayer** | ✅ | ✅ |
+| Analyse antivirus avec ClamAV | ✅ | ✅ (essayée sous Linux seulement) |
+| Thèmes clair et sombre | ✅ | ✅ |
+| Recherche, filtres et colonnes réglables | ✅ | ❌ |
+| Démarrage avec l'ordinateur | ✅ | ❌ |
+| Avertissement de nouvelle version | ✅ | ❌ |
 
-## Application de bureau (Linux)
+## Installation
 
-Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
+### Linux (Ubuntu, Debian)
 
-```bash
-bash scripts/build_deb.sh 1.5
-sudo apt install ./dist/videodownloader_1.5_amd64.deb
-```
-
-Tests : `python3 -m unittest discover -s tests`
-
-## Nouveautés v2.1
-
-- **Thème sombre / clair** — bascule depuis l'interface (mémorisé dans `localStorage`)
-- **Notifications desktop** — notification à la fin de chaque téléchargement terminé (requiert l'autorisation du navigateur)
-- **Limite de bande passante globale dynamique** — ajustable à chaud via l'API (`/api/global-option`) sans redémarrer le backend
-- **Limite de bande passante par catégorie** — chaque catégorie peut avoir sa propre limite
-
-## Architecture
-
-```
-┌─────────────────────────────────────┐
-│  Extension Chrome / Firefox         │
-│  Détecte .m3u8, .mp4, .mpd, .webm   │
-│  Menu contextuel clic-droit         │
-└──────────┬──────────────────────────┘
-           │ localhost:8090 (REST)
-┌──────────▼──────────────────────────┐
-│  Backend Python                     │
-│  Pilotage d'aria2 via JSON-RPC      │
-│  Catégories, planification, grabber │
-└──────────┬──────────────────────────┘
-           │ RPC JSON-RPC
-┌──────────▼──────────────────────────┐
-│  aria2c (moteur multi-connexion)    │
-└─────────────────────────────────────┘
-```
-
-## Prérequis
-
-- Python 3 (stdlib uniquement, aucun `pip install`)
-- [aria2](https://aria2.github.io/) (`aria2c`) — moteur de téléchargement multi-connexion
-- Navigateur Chrome/Edge ou Firefox pour l'extension
-
-### Installer aria2
+Téléchargez le fichier `.deb` de la [dernière version](https://github.com/Andoromain/videodownloader/releases/latest), puis :
 
 ```bash
-# Ubuntu / Debian
-sudo apt install aria2
-
-# macOS
-brew install aria2
-
-# Windows (Scoop)
-scoop install aria2
-# ou
-choco install aria2
+sudo apt install ./videodownloader_1.5_amd64.deb
 ```
 
-## Lancement
+L'icône **VideoDownloader** apparaît dans le menu des applications. Les fichiers vont dans `~/downloads`.
+
+Compléments facultatifs :
+
+- `ffmpeg` : nécessaire pour les hautes qualités vidéo.
+- `clamav` et `clamav-freshclam` : nécessaires pour l'analyse antivirus.
+
+### Windows et macOS
+
+1. Installez [aria2](https://aria2.github.io/) : `scoop install aria2` ou `choco install aria2` sous Windows, `brew install aria2` sous macOS.
+2. Téléchargez le fichier Windows (`.exe`) ou macOS (`.tar.gz`, puce Apple) de la dernière version, puis lancez-le.
+3. Ouvrez `http://127.0.0.1:8090` et collez le code de connexion. Il se trouve dans le fichier `api-token`, dont le programme affiche l'emplacement.
+
+### Depuis le code source
+
+Il faut Python 3 et `aria2`, sans aucun `pip install` :
 
 ```bash
-git clone <ce-repo>   # ou copiez les fichiers
+git clone https://github.com/Andoromain/videodownloader.git
 cd videodownloader
-chmod +x run.sh
-./run.sh
+bash run.sh
 ```
 
-Le backend démarre sur `http://127.0.0.1:8090`. L'interface web s'ouvre automatiquement.
-
-Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bureau native (Qt 5), sans navigateur. La fermer arrête le backend ; si des téléchargements sont en cours, elle propose de les laisser continuer en arrière-plan. Sinon, ils reprennent à la prochaine ouverture, sauf les téléchargements planifiés. Une ligne en erreur se relance avec **Réessayer**.
-
-**Torrents** : dans **Ajouter**, collez un lien `magnet:` ou choisissez **Ouvrir un fichier torrent…**. Pendant le téléchargement, votre adresse IP est visible des autres participants et des morceaux leur sont envoyés. L'envoi s'arrête une fois le téléchargement terminé.
-
-Si le torrent contient plusieurs fichiers, l'application demande lesquels prendre. Le choix reste modifiable par un clic droit, **Choisir les fichiers…**. Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**.
-
-**Antivirus** : si [ClamAV](https://www.clamav.net) est installé (`sudo apt install clamav clamav-freshclam`), chaque fichier est analysé sur votre ordinateur à la fin du téléchargement. En cas de menace, l'application demande s'il faut supprimer ou garder le fichier. Une analyse utilise environ 1 Go de mémoire. Les fichiers de plus de 2 Go ne sont pas analysés. Réglage : **Outils → Antivirus…**.
-
-**Démarrer avec l'ordinateur** : option du menu **Outils**, désactivée au départ. L'application s'ouvre alors en arrière-plan, sans fenêtre.
-
-L'application demande à GitHub, au démarrage puis chaque jour, si une nouvelle version existe. Elle n'installe rien et n'envoie aucune donnée sur vos téléchargements. Pour désactiver cette recherche, définissez `VIDEODOWNLOADER_NO_UPDATE_CHECK=1`.
-
-L'extension navigateur a besoin que l'application soit ouverte ou en arrière-plan.
+La page web s'ouvre, et le code de connexion s'affiche dans le terminal.
 
 ## Installer l'extension
 
+L'extension a besoin que VideoDownloader soit ouvert ou en arrière-plan.
+
 **Chrome sous Linux** : le paquet `.deb` déclare l'extension. Fermez Chrome, rouvrez-le, puis cliquez sur **Activer** s'il le demande.
 
-**Firefox** : la version normale n'accepte que les extensions signées par Mozilla. Si le paquet contient la version signée, ouvrez **Outils → Extension du navigateur… → Installer dans Firefox**.
+**Edge, ou Chrome sous Windows et macOS** : décompressez `videodownloader-extension-….zip` de la dernière version. Ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier.
 
-**Autres cas** (Edge, Windows, macOS) : ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier `extension/`. Dans Firefox, `about:debugging#/runtime/this-firefox` permet un essai jusqu'à la fermeture du navigateur.
+**Firefox** : la version normale n'accepte que les extensions signées par Mozilla, et celle-ci ne l'est pas encore. `about:debugging#/runtime/this-firefox` permet un essai jusqu'à la fermeture du navigateur.
 
-Ensuite, dans l'application, ouvrez **Outils → Extension du navigateur…**, copiez le code et collez-le dans la page **Connexion à l'application** de l'extension.
+Ensuite, dans l'application, ouvrez **Outils → Extension du navigateur…**, copiez le code et collez-le dans la page **Connexion à l'application** de l'extension. Avec la page web, utilisez le code du fichier `api-token`.
 
-### Signer l'extension pour Firefox
+## Utilisation
 
-1. Créez l'archive : `cd extension && zip -r ../dist/videodownloader-firefox.zip . -x '*.svg'`
-2. Sur <https://addons.mozilla.org/developers/>, envoyez-la en choisissant la distribution **On your own** (hors catalogue).
-3. Enregistrez le fichier signé sous `extension-signed/videodownloader.xpi`, puis reconstruisez le paquet `.deb`.
+### Vidéos
 
-Chaque nouvelle version de l'extension doit être signée à nouveau.
+- **YouTube et autres sites** : installez une fois le moteur [yt-dlp](https://github.com/yt-dlp/yt-dlp) par **Outils → Moteur vidéo…**. Si un site cesse de fonctionner, mettez le moteur à jour au même endroit.
+- **Depuis le navigateur** : survolez une vidéo et cliquez sur **Télécharger**, ou cliquez sur l'icône de l'extension pour choisir parmi les vidéos de la page. Un clic droit fonctionne aussi sur un lien ou un média.
+- **Lecteurs intégrés** : l'extension retient, en mémoire et par onglet, les flux chargés par la page. Si le site n'est pas reconnu, l'application essaie ces flux. Lancez la lecture avant de cliquer sur **Télécharger**. Rien n'est envoyé avant votre clic.
+
+Ne téléchargez que les contenus que vous avez le droit de copier.
+
+### Torrents
+
+Dans **Ajouter**, collez un lien `magnet:` ou choisissez **Ouvrir un fichier torrent…**. Si le torrent contient plusieurs fichiers, l'application demande lesquels prendre. Le choix reste modifiable par un clic droit, **Choisir les fichiers…**.
+
+Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**.
+
+Pendant le téléchargement, votre adresse IP est visible des autres participants et des morceaux leur sont envoyés. L'envoi s'arrête une fois le téléchargement terminé.
+
+### Antivirus
+
+Si [ClamAV](https://www.clamav.net) est installé, chaque fichier est analysé à la fin du téléchargement. L'analyse se fait sur votre ordinateur : aucun fichier n'est envoyé.
+
+```bash
+sudo apt install clamav clamav-freshclam
+```
+
+```bash
+sudo systemctl enable --now clamav-freshclam
+```
+
+La seconde commande garde la base de virus à jour. L'application avertit si la base a plus de 7 jours.
+
+| État affiché | Signification |
+|---|---|
+| `Analyse…` | Analyse en attente ou en cours |
+| `Sain` | Aucune menace connue trouvée |
+| `Menace` | Menace trouvée : l'application demande s'il faut supprimer ou garder le fichier |
+| `Non analysé` | Fichier trop gros (plus de 2 Go), trop complexe ou illisible |
+
+« Sain » ne veut pas dire « sans danger » : restez prudent avec les programmes venant de sites inconnus. Une analyse prend au moins une dizaine de secondes et environ 1 Go de mémoire. Pour la couper, ouvrez **Outils → Antivirus…**. Pour analyser un fichier plus ancien, faites un clic droit, puis **Analyser avec l'antivirus**.
+
+### Fermeture et démarrage
+
+- Si des téléchargements sont en cours à la fermeture, l'application propose de les laisser continuer en arrière-plan. Sinon, ils reprennent à la prochaine ouverture.
+- **Outils → Démarrer avec l'ordinateur** ouvre l'application en arrière-plan, sans fenêtre. Cette option est désactivée au départ.
+- L'application demande à GitHub, au démarrage puis chaque jour, si une nouvelle version existe. Elle n'installe rien et n'envoie aucune donnée sur vos téléchargements.
+
+## Limites connues
+
+- Les vidéos protégées contre la copie (DRM) et celles qui demandent un compte ne sont pas prises en charge.
+- Les téléchargements planifiés sont oubliés à la fermeture.
+- Les torrents ont été essayés sur un réseau local, pas avec un torrent public.
+- Sous Windows et macOS, les nouveautés depuis la 1.3 n'ont pas été essayées.
 
 ## Sécurité
 
@@ -134,31 +132,63 @@ Chaque nouvelle version de l'extension doit être signée à nouveau.
 - Les catégories ne peuvent viser qu'un sous-dossier non caché du dossier personnel ou d'un disque externe. `DOWNLOAD_ROOTS` permet d'ajouter des dossiers.
 - `aria2c` est lancé sur un port libre, avec un nouveau secret RPC à chaque démarrage.
 
-## Utilisation
+## Réglages avancés
 
-- **Interface web** : collez une ou plusieurs URL, configurez catégorie, connexions, split, limite bande passante, planification
-- **Extension** : survolez une vidéo et cliquez sur **Télécharger**, ou cliquez sur l'icône de l'extension pour choisir parmi les vidéos de la page. Un clic droit fonctionne aussi sur un lien ou un média.
-- **Lecteurs intégrés** : l'extension retient, en mémoire et par onglet, les flux chargés par la page. Si le site n'est pas reconnu, l'application essaie ces flux. Lancez la lecture avant de cliquer sur **Télécharger**. Rien n'est envoyé avant votre clic.
-- **Non pris en charge** : vidéos protégées contre la copie (DRM) et vidéos qui demandent un compte.
-- **YouTube et autres sites** : installez une fois le moteur [yt-dlp](https://github.com/yt-dlp/yt-dlp) par **Outils → Moteur vidéo…**. `ffmpeg` est nécessaire pour les hautes qualités. Ne téléchargez que les vidéos que vous avez le droit de copier.
-- **Catégories** : créez des catégories avec dossiers dédiés et limite de bande passante
-- **Aspirateur de site** : saisissez une URL, profondeur et nombre max de fichiers, le site est aspiré récursivement
+Variables d'environnement, à définir avant le lancement :
 
-## Multiplateforme
+| Variable | Rôle | Valeur par défaut |
+|---|---|---|
+| `DOWNLOAD_DIR` | Dossier des téléchargements | `~/downloads` (application), `./downloads` (serveur seul) |
+| `BACKEND_PORT` | Port du serveur local | `8090` |
+| `ARIA2_BIN` | Emplacement d'`aria2c` | `aria2c` |
+| `DOWNLOAD_ROOTS` | Dossiers autorisés en plus pour les catégories | aucun |
+| `BACKEND_ALLOWED_HOSTS` | Noms d'hôte autorisés en plus | aucun |
+| `VIDEODOWNLOADER_NO_UPDATE_CHECK` | `1` coupe la recherche de nouvelle version | non défini |
 
-Le backend est en Python pur (stdlib). `aria2c` est disponible sur Windows, Linux et macOS. L'extension est un WebExtension standard (Manifest V3).
+L'extension utilise le port `8090`.
 
-### Build d'un binaire standalone (optionnel)
+## Développement
 
-Pour distribuer sans installer Python, vous pouvez figer le backend avec PyInstaller ou Nuitka :
-
-```bash
-pip install pyinstaller
-cd backend
-pyinstaller --onefile main.py
+```
+Extension (Manifest V3)   Application Qt 5   Page web
+            └──────────────────┼───────────────┘
+                 127.0.0.1:8090 (REST, avec code)
+                      Serveur Python
+            ┌──────────────────┼───────────────┐
+         aria2c              yt-dlp         clamscan
+   fichiers et torrents      vidéos         antivirus
 ```
 
-Le binaire résultant fonctionne sur la plateforme de build.
+| Dossier | Contenu |
+|---|---|
+| `backend/` | Serveur local, en Python sans dépendance |
+| `desktop/` | Application de bureau PyQt5 |
+| `frontend/` | Page web |
+| `extension/` | Extension pour navigateur |
+| `scripts/` | Construction du paquet `.deb` |
+| `tests/` | Tests automatiques |
+
+Lancer les tests (PyQt5 est nécessaire) :
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+Construire le paquet Linux :
+
+```bash
+bash scripts/build_deb.sh 1.5
+```
+
+GitHub Actions construit les fichiers Linux, Windows et macOS à chaque envoi sur `main`, et les joint à chaque version publiée.
+
+### Signer l'extension pour Firefox
+
+1. Créez l'archive : `cd extension && zip -r ../dist/videodownloader-firefox.zip . -x '*.svg'`
+2. Sur <https://addons.mozilla.org/developers/>, envoyez-la en choisissant la distribution **On your own** (hors catalogue).
+3. Enregistrez le fichier signé sous `extension-signed/videodownloader.xpi`, puis reconstruisez le paquet `.deb`.
+
+Chaque nouvelle version de l'extension doit être signée à nouveau.
 
 ## Licence
 
@@ -166,4 +196,4 @@ Copyright (C) 2026 Ando RAZAFINANDRASANA
 
 VideoDownloader est un logiciel libre, distribué sous la [licence publique générale GNU, version 3](LICENSE) ou, à votre choix, toute version ultérieure. Il est fourni sans aucune garantie.
 
-`aria2`, `yt-dlp`, `ffmpeg` et PyQt5 sont des logiciels séparés, sous leurs propres licences.
+`aria2`, `yt-dlp`, `ffmpeg`, ClamAV et PyQt5 sont des logiciels séparés, sous leurs propres licences.
