@@ -29,7 +29,7 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.2.1
+bash scripts/build_deb.sh 1.2.2
 sudo apt install ./dist/videodownloader_1.1_amd64.deb
 ```
 

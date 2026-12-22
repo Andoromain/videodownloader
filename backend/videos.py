@@ -79,6 +79,7 @@ class _Job:
         self.status = "waiting"
         self.title, self.path, self.error = "", "", ""
         self.total = self.done = self.speed = 0
+        self.expected = 0  # Taille annoncée avant le téléchargement.
         self.previous_parts = self.part_done = 0
         self.process = None
 
@@ -89,7 +90,8 @@ class _Job:
                 info = json.loads(line[len(INFO):])
                 self.title = (self.page_title if self._is_stream() else ""
                               ) or str(info.get("title") or "")
-                self.total = _integer(info.get("filesize_approx"))
+                self.total = self.expected = _integer(
+                    info.get("filesize_approx"))
             elif line.startswith(PROGRESS):
                 self._progress(json.loads(line[len(PROGRESS):]))
             elif line.startswith(FILE):
@@ -106,7 +108,14 @@ class _Job:
         self.part_done = done
         self.done = self.previous_parts + done
         self.speed = _integer(progress.get("speed"))
-        self.total = max(self.total, self.done)
+        part = _integer(progress.get("total_bytes")
+                        or progress.get("total_bytes_estimate"))
+        if part and done >= part:
+            self.speed = 0  # Tout est reçu : il reste l'assemblage.
+        if self.done <= self.expected:
+            return
+        # Flux découpé : yt-dlp affine son estimation à chaque morceau.
+        self.total = self.previous_parts + max(part, done) if part else 0
 
     def restart(self):
         self.status, self.error = "waiting", ""
@@ -194,7 +203,8 @@ class Videos:
             "--quiet", "--no-warnings", "--no-simulate", "--progress",
             "--newline", "--continue", "--no-overwrites", "--no-mtime",
             "--progress-template", "download:" + PROGRESS
-            + "%(progress.{downloaded_bytes,speed})j",
+            + "%(progress.{downloaded_bytes,speed,total_bytes,"
+            + "total_bytes_estimate})j",
             "--print", "before_dl:" + INFO + "%(.{title,filesize_approx})j",
             "--print", "after_move:" + FILE + "%(filepath)j",
             *_format_options(job.quality),

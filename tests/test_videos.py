@@ -41,6 +41,21 @@ class JobTest(unittest.TestCase):
                          ("150", "150"))
         self.assertEqual(shown["files"][0]["path"], "/tmp/A-B")
 
+    def test_stream_uses_the_estimated_size(self):
+        self.job.read('VD-INFO {"title": "A"}')
+        for done, estimate in ((10, 100), (20, 120)):
+            self.job.read('VD-PROGRESS {"downloaded_bytes": %d, '
+                          '"total_bytes_estimate": %d.5}' % (done, estimate))
+        self.assertEqual((self.job.done, self.job.total), (20, 120))
+        self.job.read('VD-PROGRESS {"downloaded_bytes": 118, "speed": 5, '
+                      '"total_bytes": 118}')
+        self.assertEqual((self.job.done, self.job.total, self.job.speed),
+                         (118, 118, 0))
+
+    def test_unknown_size_is_not_a_finished_download(self):
+        self.job.read('VD-PROGRESS {"downloaded_bytes": 10}')
+        self.assertEqual((self.job.done, self.job.total), (10, 0))
+
     def test_failure_keeps_the_message(self):
         self.job.read("ERROR: [youtube] abc: Video unavailable")
         self.job.finish(1)

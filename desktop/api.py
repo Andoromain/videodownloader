@@ -10,6 +10,7 @@ GRAB_TIMEOUT_S = 1800
 ENGINE_TIMEOUT_S = 240
 MAX_CONNECTIONS = 16  # Maximum accepté par aria2 pour un même serveur.
 URL_SCHEMES = ("http://", "https://", "ftp://", "sftp://", "magnet:")
+MAX_UNFINISHED_PERCENT = 99
 SIZE_UNITS = ("o", "Ko", "Mo", "Go", "To")
 STATUS_LABELS = {
     "active": "En cours", "waiting": "En attente", "paused": "En pause",
@@ -162,6 +163,9 @@ def to_row(item):
     uris = files[0].get("uris") or [{}]
     folder = item.get("dir") or ""
     status = item.get("status") or "waiting"
+    percent = done * 100 // total if total else 0
+    if status != "complete":  # Il reste au moins l'assemblage du fichier.
+        percent = min(percent, MAX_UNFINISHED_PERCENT)
     return {
         "gid": item.get("gid", ""), "path": path, "folder": folder,
         "name": path.rsplit("/", 1)[-1] or uris[0].get("uri", "")
@@ -169,8 +173,9 @@ def to_row(item):
         "category": folder.rstrip("/").rsplit("/", 1)[-1],
         "error": item.get("errorMessage") or "",
         "status": status, "status_label": STATUS_LABELS.get(status, status),
-        "percent": done * 100 // total if total else 0,
-        "size": format_size(total) if total else "",
+        "percent": percent,
+        # Taille finale inconnue : on montre ce qui est déjà reçu.
+        "size": format_size(total or done) if total or done else "",
         "speed": f"{format_size(speed)}/s" if speed else "",
         "remaining": format_remaining(total, done, speed),
     }

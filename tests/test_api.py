@@ -52,5 +52,19 @@ class RowTest(unittest.TestCase):
         self.assertEqual(api.format_size(5 * 1024 ** 4), "5,0 To")
 
 
+
+class UnfinishedTest(unittest.TestCase):
+    def test_unfinished_download_never_shows_100(self):
+        item = {"gid": "v1", "totalLength": "10", "completedLength": "10"}
+        self.assertEqual(api.to_row({**item, "status": "active"})["percent"], 99)
+        self.assertEqual(
+            api.to_row({**item, "status": "complete"})["percent"], 100)
+
+    def test_unknown_size_shows_what_is_received(self):
+        row = api.to_row({"gid": "v1", "status": "active",
+                          "totalLength": "0", "completedLength": "2048"})
+        self.assertEqual((row["percent"], row["size"]), (0, "2,0 Ko"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -379,8 +379,9 @@ function renderDownloads() {
     const gid = d.gid || "";
     const total = Number(d.totalLength || 0);
     const done = Number(d.completedLength || 0);
-    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     const status = d.status || "unknown";
+    const share = total > 0 ? Math.round((done / total) * 100) : 0;
+    const pct = status === "complete" ? share : Math.min(share, 99);
     const cat = (d.dir || "").split("/").pop() || "default";
     const label = d.files?.[0]?.path || gid;
 
@@ -402,7 +403,7 @@ function renderDownloads() {
         <div class="size">${pct}%</div>
       </td>
       <td class="size">${fmtSpeed(d.downloadSpeed)}</td>
-      <td class="size">${fmtBytes(total)}</td>
+      <td class="size">${fmtBytes(total || done)}</td>
       <td class="actions">
         ${status === "active"
           ? `<button onclick="action('${gid}','pause')">Pause</button>`
