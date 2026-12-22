@@ -21,6 +21,7 @@ MAX_CONNECTIONS = 16
 MAX_TRIES = 100
 MAX_GRAB_DEPTH = 5
 MAX_GRAB_FILES = 1000
+MAX_TORRENT_FILES = 100_000
 MAX_TORRENT_BYTES = 10 * 1024 * 1024
 _LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
 _GID = re.compile(r"[0-9a-fA-F]{1,16}")
@@ -142,6 +143,14 @@ def limit(value):
     if not _LIMIT.fullmatch(text):
         raise InvalidInput("limite de vitesse invalide")
     return text
+
+
+def file_indexes(value):
+    """Numéros des fichiers choisis dans un torrent."""
+    if not isinstance(value, list) or not 0 < len(value) <= MAX_TORRENT_FILES:
+        raise InvalidInput("choisissez au moins un fichier")
+    return sorted({integer(item, "fichier", 1, MAX_TORRENT_FILES)
+                   for item in value})
 
 
 def schedule(value):

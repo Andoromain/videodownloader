@@ -64,28 +64,40 @@ def list_categories():
 
 
 def add_downloads(payloads):
-    """Ajoute chaque URL ; signale à la fin celles qui ont échoué."""
-    failures = []
+    """Ajoute chaque URL ; signale à la fin celles qui ont échoué.
+
+    Renvoie les identifiants des torrents dont il faut choisir les fichiers.
+    """
+    failures, torrents = [], []
     for payload in payloads:
         try:
-            _add_one(payload)
+            gid = _add_one(payload)
+            if gid and is_torrent(payload["urls"][0]):
+                torrents.append(gid)
         except (ApiError, OSError) as err:
             failures.append(f"{payload['urls'][0]} : {err}")
     if failures:
         raise ApiError("\n".join(failures))
+    return torrents
 
 
 def _add_one(payload):
     address = payload["urls"][0]
+    if is_torrent(address) and "schedule_at" not in payload:
+        payload = {**payload, "choose_files": True}
     if not is_torrent_file(address):
-        request("POST", "/api/download", payload)
-        return
+        return request("POST", "/api/download", payload).get("gid")
     if os.path.getsize(address) > MAX_TORRENT_BYTES:
         raise ApiError("fichier torrent trop volumineux")
     with open(address, "rb") as handle:
         content = base64.b64encode(handle.read()).decode("ascii")
     options = {key: value for key, value in payload.items() if key != "urls"}
-    request("POST", "/api/torrent", {**options, "torrent": content})
+    return request("POST", "/api/torrent",
+                   {**options, "torrent": content}).get("gid")
+
+
+def select_files(gid, indexes):
+    request("POST", "/api/torrent/files", {"gid": gid, "files": indexes})
 
 
 def run_action(action, gids):
@@ -129,6 +141,11 @@ def to_aria2_limit(limit_kb):
 def is_torrent_file(text):
     """Vrai pour le chemin complet d'un fichier .torrent de l'ordinateur."""
     return os.path.isabs(text) and text.lower().endswith(TORRENT_SUFFIX)
+
+
+def is_torrent(address):
+    path = address.lower().split("?")[0]
+    return path.startswith("magnet:") or path.endswith(TORRENT_SUFFIX)
 
 
 def parse_urls(text):
@@ -193,11 +210,28 @@ def _display_name(item, path, address):
     return name or address or item.get("gid", "")
 
 
+def _torrent_files(item):
+    """Fichiers d'un torrent connu ; vide tant qu'il est recherché."""
+    if not (item.get("bittorrent") or {}).get("info"):
+        return []
+    folder = (item.get("dir") or "").rstrip("/") + "/"
+    return [{"index": int(file["index"]), "length": int(file["length"]),
+             "done": int(file["completedLength"]),
+             "selected": file["selected"] == "true",
+             "name": file["path"].replace(folder, "", 1)}
+            for file in item.get("files") or []]
+
+
 def to_row(item):
     """Convertit un téléchargement aria2 en ligne prête à afficher."""
     total = int(item.get("totalLength") or 0)
     done = int(item.get("completedLength") or 0)
     speed = int(item.get("downloadSpeed") or 0)
+    torrent_files = _torrent_files(item)
+    if not all(file["selected"] for file in torrent_files):
+        chosen = [file for file in torrent_files if file["selected"]]
+        total = sum(file["length"] for file in chosen)
+        done = sum(file["done"] for file in chosen)
     files = item.get("files") or [{}]
     path = files[0].get("path") or ""
     uris = files[0].get("uris") or [{}]
@@ -209,8 +243,11 @@ def to_row(item):
     percent = done * 100 // total if total else 0
     if status != "complete":  # Il reste au moins l'assemblage du fichier.
         percent = min(percent, MAX_UNFINISHED_PERCENT)
+    elif torrent_files:
+        percent = 100  # aria2 remet à zéro le détail d'un torrent fini.
     return {
-        "gid": item.get("gid", ""), "path": path, "folder": folder,
+        "gid": item.get("gid", ""), "following": item.get("following"),
+        "torrent_files": torrent_files, "path": path, "folder": folder,
         "name": _display_name(item, path, uris[0].get("uri", "")),
         "category": folder.rstrip("/").rsplit("/", 1)[-1],
         "error": item.get("errorMessage") or "",

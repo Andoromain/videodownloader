@@ -17,6 +17,8 @@ SHAPES = {
     "resume": '<path d="M7 4.5l12 7.5-12 7.5z"/>',
     "retry": '<path d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/>',
     "update": '<path d="M12 19V8M7 12l5-5 5 5M5 4h14"/>',
+    "files": '<path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2'
+             'M3.5 18l1 1 2-2"/>',
     "remove": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
     "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
     "clean": '<path d="M4 6h10M4 12h7M4 18h5M14 16l3 3 5-6"/>',

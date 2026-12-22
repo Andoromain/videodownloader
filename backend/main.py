@@ -31,6 +31,7 @@ import state
 import updates
 import validation
 from aria2 import Aria2, Aria2Error
+from torrent_copies import TorrentCopies, copy_path
 from videos import QUALITIES, Videos, needs_engine
 
 API_TOKEN = security.api_token()
@@ -40,12 +41,13 @@ DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "./downloads")
 ALLOWED_HOSTS = security.allowed_hosts(BACKEND_PORT)
 MAX_BODY_BYTES = 1024 * 1024
 MAX_TORRENT_BODY = 15 * 1024 * 1024
-TORRENT_KEYS = ("bittorrent", "infoHash", "followedBy")
+TORRENT_KEYS = ("bittorrent", "infoHash", "followedBy", "following")
 PUBLIC_API_PATHS = ("/api/version",)
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
 
 _aria2 = Aria2(DOWNLOAD_DIR)
 _videos = Videos()
+_copies = TorrentCopies()
 _scheduled_count = 0
 _scheduler_lock = threading.Lock()
 
@@ -299,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/downloads":
+            followed = _copies.followed()
             active, err = aria2_call("aria2.tellActive",
                                    ["gid", "status", "totalLength",
                                     "completedLength", "downloadSpeed",
@@ -317,6 +320,9 @@ class Handler(BaseHTTPRequestHandler):
                                      "errorMessage",
                                     *TORRENT_KEYS])
             videos = _videos.describe()
+            if None not in (active, waiting, stopped):
+                _copies.clean(followed, [*active, *waiting, *stopped])
+                _aria2.remove_leftover_controls(stopped)
 
             def norm(lst):
                 return [{**item, "errorMessage": errors.explain(
@@ -359,7 +365,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "completedLength", "downloadSpeed",
                                     "uploadSpeed", "files", "dir",
                                     "maxDownloadSpeed", "connections",
-                                    "numSeeders", "seeder"])
+                                    "numSeeders", "seeder",
+                                    "bittorrent"])
             if err:
                 self._send_json({"error": err}, 404)
                 return
@@ -407,6 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/site-grab": self._grab_site,
             "/api/video": self._add_video,
             "/api/video/engine": self._install_engine,
+            "/api/torrent/files": self._select_files,
         }
         if path == "/api/torrent":
             self._add_torrent(self._read_json(MAX_TORRENT_BODY))
@@ -423,6 +431,8 @@ class Handler(BaseHTTPRequestHandler):
         category = validation.category_name(data.get("category") or "default")
         options = {**validation.download_options(data),
                    "dir": ensure_category_dir(category)}
+        if data.get("choose_files") is True:
+            options = {**options, "pause-metadata": "true"}
 
         def start():
             if needs_engine(urls[0]):
@@ -440,9 +450,23 @@ class Handler(BaseHTTPRequestHandler):
         # Les noms viennent du torrent.
         options = {**validation.download_options({**data, "out": None}),
                    "dir": ensure_category_dir(category)}
-        self._start_or_schedule(
-            data, lambda: aria2_call("aria2.addTorrent", content, [], options),
-            category, options["dir"])
+        if data.get("choose_files") is True:
+            options = {**options, "pause": "true"}
+
+        def start():
+            copy = copy_path(content, options["dir"])
+            existed = os.path.lexists(copy)
+            gid, err = aria2_call("aria2.addTorrent", content, [], options)
+            if gid and not existed:
+                _copies.add(gid, copy)
+            return gid, err
+
+        self._start_or_schedule(data, start, category, options["dir"])
+
+    def _select_files(self, data):
+        gid = validation.gid(str(data.get("gid") or ""))
+        self._send_result(_aria2.select_files(
+            gid, validation.file_indexes(data.get("files"))), gid=gid)
 
     def _start_or_schedule(self, data, start, category, folder):
         if data.get("schedule_at"):
@@ -510,6 +534,9 @@ class Handler(BaseHTTPRequestHandler):
             gid, err = _aria2.retry(validation.gid(gid))
             self._send_result(err, gid=gid)
             return
+        if action in ("resume", "start"):
+            self._send_result(_aria2.resume(validation.gid(gid)), gid=gid)
+            return
         _, err = aria2_call(method, validation.gid(gid))
         self._send_result(err, gid=gid)
 
@@ -538,6 +565,7 @@ def main():
         with ThreadingHTTPServer((BACKEND_HOST, BACKEND_PORT),
                                  Handler) as server:
             _aria2.start(state.aria2_path(BACKEND_PORT))
+            _copies.restore(state.torrents_path(BACKEND_PORT))
             _videos.restore(state.videos_path(BACKEND_PORT))
             print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
             print("[backend] Code de connexion : "

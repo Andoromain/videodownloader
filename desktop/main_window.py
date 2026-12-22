@@ -3,10 +3,11 @@ import os
 
 from PyQt5.QtCore import QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence
-from PyQt5.QtWidgets import (QAction, QActionGroup, QHBoxLayout, QLabel,
+from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QHBoxLayout, QLabel,
                              QLineEdit, QMainWindow, QMessageBox, QPushButton,
                              QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
+import addresses
 import api
 import autostart
 import icons
@@ -16,6 +17,7 @@ from dialogs import (AddDialog, CategoriesDialog, EngineDialog,
 from downloads_table import DownloadsTable
 from sidebar import Sidebar
 from tasks import run_async
+from torrent_files import TorrentFilesDialog
 from theme import DARK, LIGHT, SYSTEM
 
 REFRESH_MS = 1000
@@ -39,6 +41,11 @@ class MainWindow(QMainWindow):
         self._rows = []
         self._known_status = {}
         self._refreshing = False
+        self._started = False
+        self._waiting_addresses = []
+        self._add_dialog = None
+        self._to_choose = frozenset()  # Torrents dont on attend la liste.
+        self._choosing = False
         self._global_limit = 0
         self.setWindowTitle("VideoDownloader")
         self.resize(1180, 680)
@@ -123,13 +130,16 @@ class MainWindow(QMainWindow):
             "Réessayer", "retry", lambda: self._run("retry", api.RETRY_STATUSES))
         self._remove = self._action("Retirer", "remove",
                                     self._remove_selected, "Delete")
+        self._files = self._action("Choisir les fichiers…", "files",
+                                   self._choose_selected)
         self._open = self._action("Ouvrir le fichier", "file", self._open_file)
         self._folder = self._action("Dossier", "folder", self._open_folder)
         self._folder.setToolTip("Ouvrir le dossier du fichier")
         self._purge = self._action("Vider les terminés", "clean",
                                    self._purge_all)
         self._table.addActions([self._open, self._folder, self._pause,
-                                self._resume, self._retry, self._remove])
+                                self._resume, self._retry, self._files,
+                                self._remove])
         self._build_toolbar()
         self._build_menus()
 
@@ -184,6 +194,10 @@ class MainWindow(QMainWindow):
         startup.triggered.connect(self._set_autostart)
         self._startup = startup
         tools.addAction(startup)
+        if addresses.can_be_default():
+            tools.addAction(self._action(
+                "Ouvrir les liens magnet avec VideoDownloader", "link",
+                self._set_default_torrents))
         tools.addAction(self._action("Rechercher une mise à jour…", "update",
                                      self._search_update))
         view = self.menuBar().addMenu("&Affichage")
@@ -208,8 +222,11 @@ class MainWindow(QMainWindow):
 
     # ---- Actualisation ----
     def start(self):
+        self._started = True
         self._timer.start()
         self.refresh()
+        waiting, self._waiting_addresses = self._waiting_addresses, []
+        self.open_addresses(waiting)
         self._update_timer.start()
         self._check_update()
 
@@ -227,6 +244,56 @@ class MainWindow(QMainWindow):
         except OSError as err:
             self._startup.setChecked(autostart.is_enabled())
             self._show_error(f"Réglage non enregistré : {err}")
+
+    # ---- Torrents ----
+    def open_addresses(self, values):
+        """Lien cliqué ailleurs : rien ne part sans l'accord de l'utilisateur."""
+        if not values:
+            return
+        if not self._started:
+            self._waiting_addresses = [*self._waiting_addresses, *values]
+        elif self._add_dialog:
+            self._add_dialog.add_addresses(values)
+        else:
+            self._show_add(values)
+
+    def _set_default_torrents(self):
+        def done(_result):
+            QMessageBox.information(
+                self, "Liens magnet", "Les liens magnet et les fichiers "
+                "torrent s'ouvriront avec VideoDownloader.")
+        run_async(addresses.set_default, done, self._show_error)
+
+    def _choose_new_torrent(self):
+        """Ouvre le choix des fichiers dès que le torrent est connu."""
+        if (self._choosing or not self._to_choose
+                or QApplication.activeModalWidget()):
+            return
+        for row in self._rows:
+            source = {row["gid"], row["following"]} & self._to_choose
+            if not source or not row["torrent_files"]:
+                continue
+            self._to_choose = self._to_choose - source
+            if row["status"] != "paused":
+                continue
+            if len(row["torrent_files"]) == 1:
+                self._submit(lambda gid=row["gid"]: api.select_files(gid, [1]))
+                continue
+            self._choose_files(row)
+            return
+
+    def _choose_files(self, row):
+        self._choosing = True
+        try:
+            TorrentFilesDialog(row, self).exec_()
+        finally:
+            self._choosing = False
+        self.refresh()
+
+    def _choose_selected(self):
+        rows = self._table.selected_rows()
+        if len(rows) == 1 and not self._choosing:
+            self._choose_files(rows[0])
 
     def _show_update(self, info):
         self._update_url = info.get("url") or ""
@@ -265,6 +332,7 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentIndex(1 if self._rows else 0)
         self._notify_completed()
         self._update_actions()
+        QTimer.singleShot(0, self._choose_new_torrent)
         if downloads.get("aria2_error"):
             self._status.setText(
                 f"aria2c ne répond pas : {downloads['aria2_error']}")
@@ -296,6 +364,9 @@ class MainWindow(QMainWindow):
         self._resume.setEnabled("paused" in statuses)
         self._retry.setEnabled(bool(statuses & set(api.RETRY_STATUSES)))
         self._remove.setEnabled(bool(rows))
+        self._files.setEnabled(
+            len(rows) == 1 and len(rows[0]["torrent_files"]) > 1
+            and rows[0]["status"] not in api.FINISHED_STATUSES)
         self._folder.setEnabled(len(rows) == 1)
         self._open.setEnabled(len(rows) == 1 and statuses == {"complete"})
         self._purge.setEnabled(any(
@@ -355,9 +426,19 @@ class MainWindow(QMainWindow):
     def _with_categories(self, show):
         run_async(api.list_categories, show, self._show_error)
 
-    def _show_add(self):
+    def _show_add(self, values=()):
         def show(categories):
-            if AddDialog(categories, self).exec_():
+            if self._add_dialog:  # Deux liens cliqués coup sur coup.
+                self._add_dialog.add_addresses(values)
+                return
+            self._add_dialog = AddDialog(categories, self, values)
+            try:
+                accepted = self._add_dialog.exec_()
+                torrents = self._add_dialog.torrents
+            finally:
+                self._add_dialog = None
+            if accepted:
+                self._to_choose = self._to_choose | set(torrents)
                 self.refresh()
         self._with_categories(show)
 

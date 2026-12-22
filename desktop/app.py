@@ -9,6 +9,7 @@ from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtWidgets import (QApplication, QMenu, QMessageBox,
                              QSystemTrayIcon)
 
+import addresses
 import autostart
 import icons
 from backend_process import BACKEND_PORT, BackendProcess
@@ -25,11 +26,14 @@ TRAY_RETRY_MS = 3000
 TRAY_ATTEMPTS = 10
 
 
-def show_existing_instance():
+def show_existing_instance(values=()):
     """Demande à l'instance déjà lancée d'afficher sa fenêtre."""
     socket = QLocalSocket()
     socket.connectToServer(INSTANCE_NAME)
     found = socket.waitForConnected(CONNECT_TIMEOUT_MS)
+    if found and values:
+        socket.write(addresses.encode(values))
+        socket.waitForBytesWritten(CONNECT_TIMEOUT_MS)
     socket.disconnectFromServer()
     return found
 
@@ -48,14 +52,16 @@ class Application(QApplication):
         self._window = None
         self._tray = None
 
-    def start(self, hidden=False):
+    def start(self, hidden=False, values=()):
         QLocalServer.removeServer(INSTANCE_NAME)
+        self._server.setSocketOptions(QLocalServer.UserAccessOption)
         if not self._server.listen(INSTANCE_NAME):
             print(f"[desktop] {self._server.errorString()}", file=sys.stderr)
         self._server.newConnection.connect(self._on_new_connection)
         self._window = MainWindow(self._backend, self._theme)
         self._window.quit_requested.connect(self.quit)
         self._window.download_completed.connect(self._notify)
+        self._window.open_addresses(values)
         self._build_tray()
         self._handle_signals()
         if not hidden:
@@ -77,8 +83,25 @@ class Application(QApplication):
         self._window.activateWindow()
 
     def _on_new_connection(self):
-        self._server.nextPendingConnection().close()
+        socket = self._server.nextPendingConnection()
+        message = bytearray()
+
+        def read():
+            message.extend(bytes(socket.readAll()))
+            if len(message) > addresses.MAX_MESSAGE_BYTES:
+                socket.abort()
+
+        def finish():
+            read()
+            socket.deleteLater()
+            self._window.open_addresses(addresses.decode(bytes(message)))
+
         self.show_window()
+        socket.readyRead.connect(read)
+        if socket.state() == QLocalSocket.UnconnectedState:
+            finish()
+        else:
+            socket.disconnected.connect(finish)
 
     def _build_tray(self, attempts=TRAY_ATTEMPTS):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -116,9 +139,11 @@ class Application(QApplication):
 
 def main():
     app = Application(sys.argv)
-    if show_existing_instance():
+    values = addresses.clean([
+        value for value in sys.argv[1:] if value != autostart.HIDDEN_OPTION])
+    if show_existing_instance(values):
         return 0
-    app.start(hidden=autostart.HIDDEN_OPTION in sys.argv[1:])
+    app.start(hidden=autostart.HIDDEN_OPTION in sys.argv[1:], values=values)
     try:
         return app.exec_()
     finally:

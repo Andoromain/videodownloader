@@ -75,7 +75,8 @@ cat > "$PKG_DIR/usr/share/applications/videodownloader.desktop" <<EOF
 [Desktop Entry]
 Name=VideoDownloader
 Comment=Gestionnaire de téléchargements inspiré d'IDM
-Exec=videodownloader
+Exec=videodownloader %U
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
 Icon=videodownloader
 Terminal=false
 StartupWMClass=videodownloader

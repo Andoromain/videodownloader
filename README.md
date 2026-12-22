@@ -16,21 +16,19 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 | Catégories avec dossiers dédiés | ✅ | ✅ |
 | Limite de bande passante (globale + par téléchargement) | ✅ | ✅ |
 | Téléchargements planifiés | ✅ | ✅ |
-| Sélection individuelle des fichiers (multi-fichier) | ✅ | Partielle* |
+| Sélection individuelle des fichiers (multi-fichier) | ✅ | ✅ (torrents) |
 | Aspirateur de site (capture de site entier) | ✅ | ✅ (récursif, profondeur limitée) |
 | Support FTP, HTTPS, torrents, metalink | ✅ | ✅ (via aria2) |
 | Limite d'essais, split, connexions par serveur | ✅ | ✅ |
 | Antivirus intégré après téléchargement | ✅ | ❌ |
-
-\* aria2 ne propose pas d'API native de sélection de fichiers par index ; l'interface affiche la liste mais la désélection nécessite l'arrêt du téléchargement.
 
 ## Application de bureau (Linux)
 
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.3
-sudo apt install ./dist/videodownloader_1.3_amd64.deb
+bash scripts/build_deb.sh 1.4
+sudo apt install ./dist/videodownloader_1.4_amd64.deb
 ```
 
 Tests : `python3 -m unittest discover -s tests`
@@ -97,6 +95,8 @@ Le backend démarre sur `http://127.0.0.1:8090`. L'interface web s'ouvre automat
 Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bureau native (Qt 5), sans navigateur. La fermer arrête le backend ; si des téléchargements sont en cours, elle propose de les laisser continuer en arrière-plan. Sinon, ils reprennent à la prochaine ouverture, sauf les téléchargements planifiés. Une ligne en erreur se relance avec **Réessayer**.
 
 **Torrents** : dans **Ajouter**, collez un lien `magnet:` ou choisissez **Ouvrir un fichier torrent…**. Pendant le téléchargement, votre adresse IP est visible des autres participants et des morceaux leur sont envoyés. L'envoi s'arrête une fois le téléchargement terminé.
+
+Si le torrent contient plusieurs fichiers, l'application demande lesquels prendre. Le choix reste modifiable par un clic droit, **Choisir les fichiers…**. Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**.
 
 **Démarrer avec l'ordinateur** : option du menu **Outils**, désactivée au départ. L'application s'ouvre alors en arrière-plan, sans fenêtre.
 

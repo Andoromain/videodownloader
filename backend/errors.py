@@ -18,6 +18,8 @@ _CAUSES = (
     (r"\b429\b|too many requests", "trop de demandes : réessayez plus tard"),
     (r"timed? ?out|resolve|connection|unreachable|network",
      "site injoignable"),
+    (r"control file|already exists|file .*exists",
+     "un autre fichier du même nom existe déjà dans le dossier"),
     (r"no space|disk full|not enough disk", "disque plein"),
 )
 _USER = re.compile(r"(https?://)[^/?#\s]*@", re.I)

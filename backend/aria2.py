@@ -28,6 +28,7 @@ RETRY_OPTIONS = (
 RPC_TIMEOUT_S = 10
 PROC_TCP = "/proc/net/tcp"
 TCP_LISTEN = "0A"
+METADATA_PREFIX = "[METADATA]"
 
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -45,6 +46,27 @@ def magnet(info):
     return "".join([f"magnet:?xt=urn:btih:{digest}{shown}", *(
         "&tr=" + urllib.parse.quote(address, safe="")
         for address in trackers)])
+
+
+def control_path(folder, files):
+    """Fichier de suivi « .aria2 » d'un torrent, ou None."""
+    relative = os.path.relpath(files[0]["path"], folder)
+    first = relative.split(os.sep)[0]
+    if first in (os.pardir, os.curdir):
+        return None
+    return os.path.join(folder, f"{first}.aria2")
+
+
+def already_downloaded(files):
+    """Vrai si les fichiers présents ont la taille annoncée par le torrent.
+
+    aria2 peut alors les contrôler et les compléter. Sinon, ce sont d'autres
+    fichiers du même nom : il refuse, plutôt que de les écraser.
+    """
+    present = [file for file in files if os.path.exists(file["path"])]
+    return bool(present) and all(
+        os.path.getsize(file["path"]) == int(file["length"])
+        for file in present)
 
 
 class Aria2Error(Exception):
@@ -172,6 +194,62 @@ class Aria2:
         return [f"--input-file={self._session}",
                 f"--save-session={self._session}",
                 f"--save-session-interval={SESSION_INTERVAL_S}"]
+
+    def resume(self, gid):
+        info, err = self.call("aria2.tellStatus", gid, ["files"])
+        if err:
+            return err
+        if info["files"][0]["path"].startswith(METADATA_PREFIX):
+            # Lien magnet rouvert : sans cela, il se remettrait en pause.
+            _, err = self.call("aria2.changeOption", gid,
+                               {"pause-metadata": "false"})
+            if err:
+                return err
+        return self.call("aria2.unpause", gid)[1]
+
+    def select_files(self, gid, indexes):
+        """Ne garde que ces fichiers d'un torrent, puis le lance."""
+        info, err = self.call("aria2.tellStatus", gid,
+                              ["status", "files", "bittorrent", "dir"])
+        if err:
+            return err
+        if info["status"] not in ("active", "waiting", "paused") \
+                or not info.get("bittorrent", {}).get("info"):
+            return "action impossible dans cet état"
+        files = {int(file["index"]): file for file in info["files"]}
+        if not set(indexes) <= set(files):
+            return "fichier absent de ce torrent"
+        # aria2 écrit des morceaux des fichiers voisins. Il ne les efface à la
+        # fin que si aucun n'existait déjà : ce serait un fichier à garder.
+        clean = not any(os.path.exists(file["path"])
+                        for index, file in files.items()
+                        if index not in indexes)
+        control = control_path(info["dir"], info["files"])
+        started = bool(control) and os.path.exists(control)
+        check = not started and already_downloaded(info["files"])
+        _, err = self.call("aria2.changeOption", gid, {
+            "check-integrity": "true" if check else "false",
+            "select-file": ",".join(map(str, indexes)),
+            "bt-remove-unselected-file": "true" if clean else "false",
+            "pause-metadata": "false"})
+        if not err and info["status"] == "paused":
+            _, err = self.call("aria2.unpause", gid)
+        return err
+
+    @staticmethod
+    def remove_leftover_controls(items):
+        """Un torrent pris en partie garde son « .aria2 » une fois fini."""
+        for item in items:
+            files = item.get("files") or []
+            if item["status"] != "complete" or not item.get("bittorrent") \
+                    or all(file["selected"] == "true" for file in files):
+                continue
+            path = control_path(item["dir"], files)
+            try:
+                if path and os.path.exists(path):
+                    os.remove(path)
+            except OSError as err:
+                print(f"[aria2] fichier de suivi non effacé : {err}")
 
     def retry(self, gid):
         """Relance un téléchargement en erreur. Renvoie (gid, erreur)."""

@@ -51,12 +51,14 @@ def make_buttons(dialog, ok_text, on_ok):
 
 
 class AddDialog(QDialog):
-    def __init__(self, categories, parent=None):
+    def __init__(self, categories, parent=None, addresses=()):
         super().__init__(parent)
         self._categories = categories
+        self.torrents = []  # Fichiers à choisir une fois le torrent connu.
         self.setWindowTitle("Nouveau téléchargement")
         self.setMinimumWidth(560)
-        self._urls = QPlainTextEdit(self._clipboard_urls())
+        self._urls = QPlainTextEdit(
+            "\n".join(addresses) or self._clipboard_urls())
         self._urls.setPlaceholderText(
             "https://exemple.com/fichier.mp4\nmagnet:?xt=urn:btih:…")
         self._urls.setFixedHeight(100)
@@ -108,9 +110,11 @@ class AddDialog(QDialog):
     def _pick_torrents(self):
         paths, _filter = QFileDialog.getOpenFileNames(
             self, "Ouvrir un fichier torrent", "", "Torrents (*.torrent)")
-        if paths:
-            lines = [self._urls.toPlainText().strip(), *paths]
-            self._urls.setPlainText("\n".join(filter(None, lines)))
+        self.add_addresses(paths)
+
+    def add_addresses(self, addresses):
+        lines = [self._urls.toPlainText().strip(), *addresses]
+        self._urls.setPlainText("\n".join(filter(None, lines)))
 
     def _update_out(self):
         single = len(api.parse_urls(self._urls.toPlainText())[0]) <= 1
@@ -138,8 +142,12 @@ class AddDialog(QDialog):
             return
         self._accept.setEnabled(False)
         payloads = self.payloads()
-        run_async(lambda: api.add_downloads(payloads),
-                  lambda _result: self.accept(), self._on_failed)
+        run_async(lambda: api.add_downloads(payloads), self._on_added,
+                  self._on_failed)
+
+    def _on_added(self, torrents):
+        self.torrents = torrents
+        self.accept()
 
     def _on_failed(self, message):
         self._accept.setEnabled(True)

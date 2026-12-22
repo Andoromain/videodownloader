@@ -266,6 +266,7 @@ magnet:?xt=urn:btih:…"></textarea>
       <h3>Fichiers du téléchargement</h3>
       <div id="modalFiles" class="file-tree"></div>
       <div style="margin-top:16px;text-align:right;">
+        <button id="applyFiles" style="display:none;">Télécharger ces fichiers</button>
         <button class="secondary" onclick="closeModal()">Fermer</button>
       </div>
     </div>
@@ -387,7 +388,7 @@ function renderDownloads() {
     const done = Number(d.completedLength || 0);
     const status = d.status || "unknown";
     const share = total > 0 ? Math.round((done / total) * 100) : 0;
-    const pct = status === "complete" ? share : Math.min(share, 99);
+    const pct = status !== "complete" ? Math.min(share, 99) : d.bittorrent ? 100 : share;
     const cat = (d.dir || "").split("/").pop() || "default";
     const label = d.bittorrent?.info?.name || d.files?.[0]?.path || gid;
 
@@ -630,8 +631,29 @@ async function showFiles(gid) {
     } else {
       container.textContent = "Aucun détail de fichier disponible.";
     }
+    const selectable = Boolean(info.bittorrent?.info) && info.files.length > 1
+      && ["active", "waiting", "paused"].includes(info.status);
+    container.querySelectorAll("input").forEach((box) => { box.disabled = !selectable; });
+    const apply = document.getElementById("applyFiles");
+    apply.style.display = selectable ? "" : "none";
+    apply.onclick = () => applyFiles(gid, info.files);
     document.getElementById("modalFile").classList.add("show");
   } catch (e) { alert("Erreur: " + e.message); }
+}
+
+async function applyFiles(gid, files) {
+  const chosen = files
+    .filter((_file, idx) => document.getElementById(`f-${gid}-${idx}`).checked)
+    .map((file) => Number(file.index));
+  try {
+    await fetchJSON("/api/torrent/files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gid, files: chosen }),
+    });
+    closeModal();
+    refresh();
+  } catch (e) { alert("Erreur: " + (e.error || e.message)); }
 }
 
 function closeModal() {
