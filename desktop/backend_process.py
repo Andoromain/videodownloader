@@ -15,8 +15,11 @@ BACKEND_DIR = os.path.join(
 BACKEND_MAIN = os.path.join(BACKEND_DIR, "main.py")
 DOWNLOAD_DIR = os.path.abspath(os.path.expanduser(
     os.environ.get("DOWNLOAD_DIR", "~/downloads")))
+SERVER_COMMAND = ([sys.executable, "--server"] if getattr(sys, "frozen", False)
+                  else [sys.executable, BACKEND_MAIN])
 READY_TIMEOUT_S = 30
 STOP_TIMEOUT_S = 5
+CLEAN_STOP_TIMEOUT_S = 20
 POLL_INTERVAL_S = 0.2
 
 # Sans proxy : le backend est toujours local.
@@ -112,7 +115,7 @@ class BackendProcess:
         if is_ready():
             return
         self._proc = subprocess.Popen(
-            [sys.executable, BACKEND_MAIN],
+            SERVER_COMMAND,
             env={**os.environ, "DOWNLOAD_DIR": DOWNLOAD_DIR})
         deadline = time.monotonic() + READY_TIMEOUT_S
         while time.monotonic() < deadline:
@@ -132,9 +135,28 @@ class BackendProcess:
         proc, self._proc = self._proc, None
         if proc is None:
             return
+        if sys.platform == "win32" and self._stop_cleanly(proc):
+            return
         proc.terminate()
         try:
             proc.wait(STOP_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+    @staticmethod
+    def _stop_cleanly(proc):
+        """Windows tue sans prévenir : on demande d'abord au serveur."""
+        try:
+            verify_server()
+            request = urllib.request.Request(
+                f"{BASE_URL}/api/shutdown", data=b"{}", headers={
+                    **auth_headers(), "Content-Type": "application/json"})
+            with opener.open(request, timeout=STOP_TIMEOUT_S):
+                pass
+            proc.wait(CLEAN_STOP_TIMEOUT_S)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as err:
+            print(f"[desktop] Arrêt propre impossible : {err}",
+                  file=sys.stderr)
+            return False
+        return True

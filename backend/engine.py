@@ -13,6 +13,8 @@ import sys
 import threading
 import urllib.request
 
+import system
+
 LATEST_URL = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DOWNLOAD_URL = "https://github.com/yt-dlp/yt-dlp/releases/download"
 SUMS_NAME = "SHA2-256SUMS"
@@ -97,7 +99,7 @@ def version(path=None):
     try:
         done = subprocess.run([*command(path), "--version"], check=True,
                               capture_output=True, text=True,
-                              timeout=VERSION_TIMEOUT_S)
+                              timeout=VERSION_TIMEOUT_S, **system.NO_WINDOW)
     except (EngineError, OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip()

@@ -6,15 +6,23 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QLabel, QMessageBox,
                              QVBoxLayout)
 
 import api
+import windows
 from tasks import run_async
 
 INSTALL_COMMAND = "sudo apt install clamav clamav-freshclam"
-UPDATE_COMMAND = "sudo systemctl enable --now clamav-freshclam"
+UPDATE_COMMAND = ("freshclam" if windows.ACTIVE
+                  else "sudo systemctl enable --now clamav-freshclam")
 MAX_PATHS_SHOWN = 5
+
+
+WINDOWS_ADVICE = ("ClamAV n'est pas installé. Il est facultatif : Windows a "
+                  "déjà son propre antivirus.")
 
 
 def describe(status):
     """Texte d'état, avec la commande utile s'il y a un problème."""
+    if windows.ACTIVE and not status["installed"]:
+        return WINDOWS_ADVICE
     if not status["installed"]:
         return ("ClamAV n'est pas installé : les fichiers ne sont pas "
                 f"analysés. Pour l'installer :<br><code>{INSTALL_COMMAND}"

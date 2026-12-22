@@ -16,6 +16,7 @@ import threading
 import engine
 import errors
 import state
+import system
 import validation
 
 MAX_RUNNING = 3
@@ -293,7 +294,7 @@ class Videos:
                 self._command(job), stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", errors="replace",
-                start_new_session=os.name == "posix")
+                start_new_session=os.name == "posix", **system.NO_WINDOW)
         except (OSError, engine.EngineError) as err:
             job.status, job.error = "error", errors.explain(str(err))
             return
@@ -323,10 +324,8 @@ class Videos:
             if os.name == "posix":
                 os.killpg(process.pid,
                           signal.SIGKILL if force else signal.SIGTERM)
-            elif force:
-                process.kill()
             else:
-                process.terminate()
+                system.kill_tree(process)
         except ProcessLookupError:
             return
 

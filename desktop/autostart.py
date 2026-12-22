@@ -3,6 +3,8 @@ import os
 import re
 import time
 
+import windows
+
 HIDDEN_OPTION = "--hidden"
 FILE_NAME = "videodownloader.desktop"
 INSTALLED_DIR = "/usr/lib/videodownloader"
@@ -43,6 +45,8 @@ def _command():
 
 def is_enabled():
     """Faux aussi si l'utilisateur l'a coupé dans les réglages du bureau."""
+    if windows.ACTIVE:
+        return windows.autostart_enabled()
     try:
         with open(path(), encoding="utf-8") as handle:
             text = handle.read()
@@ -54,6 +58,9 @@ def is_enabled():
 
 def set_enabled(enabled):
     """Lève OSError si le réglage ne peut pas être enregistré."""
+    if windows.ACTIVE:
+        windows.set_autostart(enabled, HIDDEN_OPTION)
+        return
     if not enabled:
         if os.path.lexists(path()):
             os.remove(path())
@@ -68,6 +75,8 @@ def set_enabled(enabled):
 
 def _has_route():
     """Une ligne de route sortante, hors interface locale."""
+    if windows.ACTIVE:
+        return windows.has_route()
     for name in ROUTES:
         try:
             with open(name, encoding="ascii") as handle:

@@ -4,6 +4,7 @@ import subprocess
 from PyQt5.QtCore import QObject, QSettings, pyqtSignal
 from PyQt5.QtGui import QColor, QPalette
 
+import windows
 from icons import ICONS_DIR
 
 SYSTEM, LIGHT, DARK = "system", "light", "dark"
@@ -93,7 +94,9 @@ QToolTip {{ background: {surface}; color: {text}; border: 1px solid {border}; pa
 
 
 def system_prefers_dark():
-    """Lit le réglage GNOME ; clair si le réglage est absent."""
+    """Lit le réglage du bureau ; clair si le réglage est absent."""
+    if windows.ACTIVE:
+        return windows.prefers_dark()
     try:
         result = subprocess.run(
             ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
@@ -149,5 +152,5 @@ class Theme(QObject):
         self.colors = COLORS[DARK if dark else LIGHT]
         self._app.setPalette(build_palette(self.colors))
         self._app.setStyleSheet(STYLE.format(
-            icons_dir=ICONS_DIR, **self.colors))
+            icons_dir=ICONS_DIR.replace("\\", "/"), **self.colors))
         self.changed.emit()

@@ -3,13 +3,18 @@ import base64
 import binascii
 import os
 import re
+import string
 from datetime import datetime
 from urllib.parse import urlparse, urlsplit
+
+import system
 
 DOWNLOAD_SCHEMES = ("http", "https", "ftp", "sftp", "magnet")
 SITE_SCHEMES = ("http", "https")
 GLOBAL_OPTIONS = ("max-overall-download-limit",)
 SHARED_ROOTS = ("/media", "/mnt", "/run/media", "/Volumes")
+# Windows : le dossier Démarrage s'y trouve, et ses fichiers s'exécutent.
+PRIVATE_WINDOWS_FOLDER = "appdata"
 MAX_URLS = 100
 MAX_URL_LENGTH = 8192
 MAX_NAME_LENGTH = 200
@@ -31,7 +36,8 @@ _CONTROL = re.compile(r"[\x00-\x20\x7f]")
 _AGENT = re.compile(r"[\x20-\x7e]+")
 # « $ » et « ~ » : yt-dlp les remplacerait par des chemins.
 _UNSAFE_TITLE = re.compile(r'[/\\:*?"<>|$~\x00-\x1f\x7f]+')
-_FORBIDDEN = re.compile(r'[/\\\x00-\x1f\x7f]')
+_FORBIDDEN = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f]' if system.WINDOWS
+                        else r'[/\\\x00-\x1f\x7f]')
 
 
 class InvalidInput(ValueError):
@@ -205,7 +211,28 @@ def global_option(key, value):
 
 def _allowed_roots():
     extra = os.environ.get("DOWNLOAD_ROOTS", "").split(os.pathsep)
-    return [os.path.expanduser("~"), *SHARED_ROOTS, *filter(None, extra)]
+    return [os.path.expanduser("~"), *_shared_roots(), *filter(None, extra)]
+
+
+def _shared_roots():
+    if not system.WINDOWS:
+        return SHARED_ROOTS
+    main_drive = os.environ.get("SystemDrive", "C:").upper()
+    return [f"{letter}:\\" for letter in string.ascii_uppercase
+            if f"{letter}:" != main_drive]
+
+
+def _is_private(part):
+    """Dossier caché, ou réservé aux programmes sous Windows."""
+    return part.startswith(".") or (
+        system.WINDOWS
+        and part.rstrip(". ").lower() == PRIVATE_WINDOWS_FOLDER)
+
+
+def _is_inside(path, root):
+    """Windows ne distingue pas les majuscules dans les noms."""
+    return os.path.normcase(path).startswith(
+        os.path.normcase(root.rstrip(os.sep) + os.sep))
 
 
 def folder(value, download_dir):
@@ -219,14 +246,14 @@ def folder(value, download_dir):
         raise InvalidInput("dossier invalide")
     path = os.path.realpath(os.path.expanduser(value))
     base = os.path.realpath(download_dir)
-    if path == base or path.startswith(base + os.sep):
+    if path == base or _is_inside(path, base):
         return path
     for root in _allowed_roots():
         real_root = os.path.realpath(root)
-        if not path.startswith(real_root.rstrip(os.sep) + os.sep):
+        if not _is_inside(path, real_root):
             continue
         parts = os.path.relpath(path, real_root).split(os.sep)
-        if not any(part.startswith(".") for part in parts):
+        if not any(_is_private(part) for part in parts):
             return path
     raise InvalidInput("dossier non autorisé")
 

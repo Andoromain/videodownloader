@@ -432,6 +432,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/antivirus": self._set_antivirus,
             "/api/antivirus/scan": self._scan_file,
             "/api/antivirus/decision": self._decide_threat,
+            "/api/shutdown": self._shut_down,
         }
         if path == "/api/torrent":
             self._add_torrent(self._read_json(MAX_TORRENT_BODY))
@@ -506,6 +507,11 @@ class Handler(BaseHTTPRequestHandler):
                           streams=validation.streams(data.get("streams")),
                           title=validation.title(data.get("title")))
         self._send_result(None, gid=gid, category=category)
+
+    def _shut_down(self, _data):
+        """Arrêt propre demandé par l'application : Windows n'a pas SIGTERM."""
+        self._send_result(None)
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def _set_antivirus(self, data):
         _antivirus.set_enabled(validation.boolean(data.get("enabled")))

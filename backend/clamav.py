@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from datetime import datetime
 
+import system
+
 CLEAN, THREAT, INCOMPLETE, FAILED = "clean", "threat", "incomplete", "failed"
 MAX_FILE_BYTES = 2000 * 1024 * 1024  # ClamAV n'accepte pas 2 Go ou plus.
 MAX_SCAN_MS = 10 * 60 * 1000  # Par fichier.
@@ -31,7 +33,7 @@ def database_date():
     try:
         done = subprocess.run([program(), "--version"], capture_output=True,
                               text=True, check=True, env=_environment(),
-                              timeout=VERSION_TIMEOUT_S)
+                              timeout=VERSION_TIMEOUT_S, **system.NO_WINDOW)
         # « ClamAV 1.4.3/27980/Thu Apr 23 09:24:41 2026 »
         text = done.stdout.strip().split("/", 2)[2]
         return datetime.strptime(text, "%a %b %d %H:%M:%S %Y")
@@ -51,7 +53,7 @@ def start(paths):
          *map(os.path.abspath, paths)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-        env=_environment())
+        env=_environment(), **system.NO_WINDOW)
 
 
 def unreadable(path):

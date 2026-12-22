@@ -3,15 +3,22 @@ import json
 import os
 import shutil
 import subprocess
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import api
+import windows
 
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_ADDRESSES = 50
 DESKTOP_FILE = "videodownloader.desktop"
 TORRENT_TYPES = ("x-scheme-handler/magnet", "application/x-bittorrent")
 COMMAND_TIMEOUT_S = 10
+DEFAULT_MESSAGE = (
+    "Windows ouvre ses réglages. Choisissez VideoDownloader pour « magnet » "
+    "et pour « .torrent »." if windows.ACTIVE else
+    "Les liens magnet et les fichiers torrent s'ouvriront avec "
+    "VideoDownloader.")
 
 
 def clean(values):
@@ -21,7 +28,7 @@ def clean(values):
         if not isinstance(value, str) or not value.isprintable():
             continue
         if value.lower().startswith("file://"):
-            value = unquote(urlsplit(value).path)
+            value = url2pathname(urlsplit(value).path)
         elif not value.lower().startswith("magnet:"):
             value = os.path.abspath(value)
         if value.lower().startswith("magnet:") or api.is_torrent_file(value):
@@ -46,11 +53,16 @@ def decode(message):
 
 def can_be_default():
     """Vrai si l'application est installée avec son entrée de menu."""
+    if windows.ACTIVE:
+        return windows.installed()
     return bool(shutil.which("xdg-mime")) and os.path.exists(
         os.path.join("/usr/share/applications", DESKTOP_FILE))
 
 
 def set_default():
     """Lève OSError ou SubprocessError en cas d'échec."""
+    if windows.ACTIVE:
+        windows.register_links()
+        return
     subprocess.run(["xdg-mime", "default", DESKTOP_FILE, *TORRENT_TYPES],
                    check=True, timeout=COMMAND_TIMEOUT_S, capture_output=True)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Application de bureau VideoDownloader (Qt 5)."""
+import getpass
 import os
 import signal
 import sys
@@ -19,7 +20,8 @@ from theme import Theme
 
 APP_NAME = "VideoDownloader"
 DESKTOP_NAME = "videodownloader"
-INSTANCE_NAME = f"videodownloader-{os.getuid()}-{BACKEND_PORT}"
+USER = os.getuid() if hasattr(os, "getuid") else getpass.getuser()
+INSTANCE_NAME = f"videodownloader-{USER}-{BACKEND_PORT}"
 CONNECT_TIMEOUT_MS = 500
 SIGNAL_POLL_MS = 300
 TRAY_RETRY_MS = 3000

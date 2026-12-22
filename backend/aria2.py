@@ -12,8 +12,10 @@ import urllib.request
 
 import security
 import state
+import system
 
-ARIA2_BIN = os.environ.get("ARIA2_BIN", "aria2c")
+ARIA2_BIN = (os.environ.get("ARIA2_BIN") or system.bundled("aria2c")
+             or "aria2c")
 LOOPBACK = "127.0.0.1"
 START_ATTEMPTS = 5
 READY_TIMEOUT_S = 10
@@ -156,7 +158,8 @@ class Aria2:
         try:
             self._proc = subprocess.Popen(
                 self._command(conf), stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                **system.NO_WINDOW)
             if self._wait_ready():
                 return True
         except FileNotFoundError as err:
@@ -287,10 +290,13 @@ class Aria2:
         return False
 
     def stop(self):
+        # Windows tue net un programme : aria2c doit d'abord écrire sa liste.
+        asked = system.WINDOWS and self.call("aria2.forceShutdown")[1] is None
         proc, self._proc = self._proc, None
         if proc is None:
             return
-        proc.terminate()
+        if not asked:
+            proc.terminate()
         try:
             proc.wait(STOP_TIMEOUT_S)
         except subprocess.TimeoutExpired:

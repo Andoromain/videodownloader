@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
 
 import api
 import extension_install
+import windows
 from tasks import run_async
 
 MAX_LIMIT_KB = 10_000_000
@@ -284,7 +285,18 @@ class GrabberDialog(QDialog):
         QMessageBox.critical(self, "Aspirateur de site", message)
 
 
+FFMPEG_ADVICE = (
+    "Dans un terminal : <code>winget install Gyan.FFmpeg</code>, puis "
+    "rouvrez l'application." if windows.ACTIVE
+    else "Installez le paquet <b>ffmpeg</b>.")
+
+
 def _chrome_message():
+    if windows.ACTIVE:
+        return ("ouvrez <b>chrome://extensions</b> (ou <b>edge://extensions"
+                "</b>), activez le <b>Mode développeur</b>, cliquez sur "
+                "<b>Charger l'extension non empaquetée</b> et choisissez le "
+                f"dossier :<br><code>{extension_install.SOURCE_DIR}</code>")
     if not extension_install.chrome_found():
         return "Chrome n'est pas installé."
     if extension_install.chrome_declared():
@@ -295,7 +307,7 @@ def _chrome_message():
 
 
 def _firefox_message():
-    if not extension_install.firefox_found():
+    if not windows.ACTIVE and not extension_install.firefox_found():
         return "Firefox n'est pas installé."
     if extension_install.firefox_ready():
         return "Firefox s'ouvre et vous demande de confirmer l'ajout."
@@ -333,6 +345,13 @@ class ExtensionDialog(QDialog):
             button = QPushButton("Installer dans Firefox")
             button.setAutoDefault(False)
             button.clicked.connect(self._install_firefox)
+            self._layout.addWidget(button)
+        if windows.ACTIVE:
+            button = QPushButton("Copier l'adresse du dossier")
+            button.setAutoDefault(False)
+            button.clicked.connect(
+                lambda _checked: QApplication.clipboard().setText(
+                    extension_install.SOURCE_DIR))
             self._layout.addWidget(button)
 
     def _build_connect(self):
@@ -400,7 +419,7 @@ class EngineDialog(QDialog):
                      "refusent. Cliquez sur <b>Mettre à jour</b>.")
         if not status.get("ffmpeg"):
             text += ("<br>ffmpeg est absent : la qualité des vidéos sera "
-                     "limitée. Installez le paquet <b>ffmpeg</b>.")
+                     f"limitée. {FFMPEG_ADVICE}")
         self._state.setText(text)
         self._button.setText("Mettre à jour" if version else "Installer")
         self._button.setEnabled(True)

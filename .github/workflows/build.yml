@@ -101,29 +101,30 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install pyinstaller
+          pip install -r scripts/windows/requirements.txt pillow
           choco install aria2 --yes --no-progress
 
-      - name: Build standalone .exe (PyInstaller)
-        run: |
-          pyinstaller --onefile --name videodownloader --add-data "frontend;frontend" backend/main.py
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item dist/videodownloader.exe "out/videodownloader-$env:VERSION-windows.exe"
+      - name: Tests automatiques
+        run: python -m unittest discover -s tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: '1'
 
-      - name: Vérifier que le .exe démarre et sert l'interface
-        run: |
-          $env:DOWNLOAD_DIR = "$env:RUNNER_TEMP\dl"
-          $p = Start-Process -FilePath dist/videodownloader.exe -PassThru
-          $ok = $false
-          for ($i = 0; $i -lt 30; $i++) {
-            try {
-              $r = Invoke-WebRequest -UseBasicParsing http://localhost:8090/
-              if ($r.Content -match '<html') { $ok = $true; break }
-            } catch { Start-Sleep -Seconds 1 }
-          }
-          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          Get-Process aria2c -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (-not $ok) { throw "Le .exe ne sert pas l'interface web" }
+      - name: Construire l'application et l'installateur
+        run: ./scripts/windows/build.ps1 -Version $env:VERSION
+
+      - name: Installer, télécharger, fermer et désinstaller
+        run: python scripts/windows/essai.py "out/videodownloader-$env:VERSION-windows-setup.exe"
+        env:
+          PYTHONUTF8: '1'
+
+      - name: Garder la capture d'écran
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-windows
+          path: out/fenetre.png
+          if-no-files-found: ignore
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -167,6 +168,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist/
+          pattern: '{linux,windows,macos}'
           merge-multiple: true
 
       - name: Upload release assets

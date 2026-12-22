@@ -11,6 +11,7 @@ import addresses
 import api
 import autostart
 import icons
+import windows
 from antivirus_ui import AntivirusDialog, ask_about_threat
 from backend_process import api_token, pending_downloads
 from dialogs import (AddDialog, CategoriesDialog, EngineDialog,
@@ -209,7 +210,8 @@ class MainWindow(QMainWindow):
         startup.setChecked(autostart.is_enabled())
         startup.triggered.connect(self._set_autostart)
         self._startup = startup
-        tools.addAction(startup)
+        if not windows.ACTIVE or windows.installed():
+            tools.addAction(startup)
         if addresses.can_be_default():
             tools.addAction(self._action(
                 "Ouvrir les liens magnet avec VideoDownloader", "link",
@@ -277,8 +279,7 @@ class MainWindow(QMainWindow):
     def _set_default_torrents(self):
         def done(_result):
             QMessageBox.information(
-                self, "Liens magnet", "Les liens magnet et les fichiers "
-                "torrent s'ouvriront avec VideoDownloader.")
+                self, "Liens magnet", addresses.DEFAULT_MESSAGE)
         run_async(addresses.set_default, done, self._show_error)
 
     def _choose_new_torrent(self):

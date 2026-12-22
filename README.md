@@ -1,12 +1,12 @@
 # VideoDownloader
 
-Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comprend une application de bureau pour Linux, une page web pour Windows et macOS, et une extension pour le navigateur.
+Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comprend une application de bureau pour Linux et Windows, une page web pour macOS, et une extension pour le navigateur.
 
 **[Télécharger la dernière version](https://github.com/Andoromain/videodownloader/releases/latest)**
 
 ## Fonctionnalités
 
-| Fonctionnalité | Application Linux | Page web (Windows, macOS, Linux) |
+| Fonctionnalité | Application (Linux, Windows) | Page web (macOS, Linux) |
 |---|---|---|
 | Téléchargement en plusieurs connexions, pause et reprise | ✅ | ✅ |
 | Adresses HTTP, HTTPS, FTP et SFTP | ✅ | ✅ |
@@ -28,7 +28,7 @@ Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comp
 Téléchargez le fichier `.deb` de la [dernière version](https://github.com/Andoromain/videodownloader/releases/latest), puis :
 
 ```bash
-sudo apt install ./videodownloader_1.5_amd64.deb
+sudo apt install ./videodownloader_1.6_amd64.deb
 ```
 
 L'icône **VideoDownloader** apparaît dans le menu des applications. Les fichiers vont dans `~/downloads`.
@@ -38,10 +38,18 @@ Compléments facultatifs :
 - `ffmpeg` : nécessaire pour les hautes qualités vidéo.
 - `clamav` et `clamav-freshclam` : nécessaires pour l'analyse antivirus.
 
-### Windows et macOS
+### Windows (10 et 11, 64 bits)
 
-1. Installez [aria2](https://aria2.github.io/) : `scoop install aria2` ou `choco install aria2` sous Windows, `brew install aria2` sous macOS.
-2. Téléchargez le fichier Windows (`.exe`) ou macOS (`.tar.gz`, puce Apple) de la dernière version, puis lancez-le.
+Téléchargez `videodownloader-…-windows-setup.exe` de la [dernière version](https://github.com/Andoromain/videodownloader/releases/latest), puis lancez-le. `aria2` est inclus, et aucun droit d'administrateur n'est demandé.
+
+L'installateur n'est pas signé : Windows peut afficher un avertissement « éditeur inconnu ». Ne continuez que si le fichier vient de la page ci-dessus.
+
+Pour les hautes qualités vidéo, installez `ffmpeg` : `winget install Gyan.FFmpeg`.
+
+### macOS (puce Apple)
+
+1. Installez [aria2](https://aria2.github.io/) : `brew install aria2`.
+2. Téléchargez le fichier macOS (`.tar.gz`) de la dernière version, décompressez-le, puis lancez le programme.
 3. Ouvrez `http://127.0.0.1:8090` et collez le code de connexion. Il se trouve dans le fichier `api-token`, dont le programme affiche l'emplacement.
 
 ### Depuis le code source
@@ -62,7 +70,9 @@ L'extension a besoin que VideoDownloader soit ouvert ou en arrière-plan.
 
 **Chrome sous Linux** : le paquet `.deb` déclare l'extension. Fermez Chrome, rouvrez-le, puis cliquez sur **Activer** s'il le demande.
 
-**Edge, ou Chrome sous Windows et macOS** : décompressez `videodownloader-extension-….zip` de la dernière version. Ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier.
+**Windows** : ouvrez **Outils → Extension du navigateur…**. L'application indique le dossier à choisir dans Chrome ou Edge.
+
+**Edge sous Linux, ou Chrome sous macOS** : décompressez `videodownloader-extension-….zip` de la dernière version. Ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier.
 
 **Firefox** : la version normale n'accepte que les extensions signées par Mozilla, et celle-ci ne l'est pas encore. `about:debugging#/runtime/this-firefox` permet un essai jusqu'à la fermeture du navigateur.
 
@@ -82,13 +92,15 @@ Ne téléchargez que les contenus que vous avez le droit de copier.
 
 Dans **Ajouter**, collez un lien `magnet:` ou choisissez **Ouvrir un fichier torrent…**. Si le torrent contient plusieurs fichiers, l'application demande lesquels prendre. Le choix reste modifiable par un clic droit, **Choisir les fichiers…**.
 
-Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**.
+Pour ouvrir VideoDownloader en cliquant sur un lien magnet, utilisez **Outils → Ouvrir les liens magnet avec VideoDownloader**. Sous Windows, les réglages s'ouvrent alors : choisissez-y VideoDownloader.
 
 Pendant le téléchargement, votre adresse IP est visible des autres participants et des morceaux leur sont envoyés. L'envoi s'arrête une fois le téléchargement terminé.
 
 ### Antivirus
 
-Si [ClamAV](https://www.clamav.net) est installé, chaque fichier est analysé à la fin du téléchargement. L'analyse se fait sur votre ordinateur : aucun fichier n'est envoyé.
+Si [ClamAV](https://www.clamav.net) est installé, chaque fichier est analysé à la fin du téléchargement. L'analyse se fait sur votre ordinateur : aucun fichier n'est envoyé. Sous Windows, ClamAV est facultatif : le système a déjà son propre antivirus.
+
+Sous Linux :
 
 ```bash
 sudo apt install clamav clamav-freshclam
@@ -120,7 +132,7 @@ La seconde commande garde la base de virus à jour. L'application avertit si la 
 - Les vidéos protégées contre la copie (DRM) et celles qui demandent un compte ne sont pas prises en charge.
 - Les téléchargements planifiés sont oubliés à la fermeture.
 - Les torrents ont été essayés sur un réseau local, pas avec un torrent public.
-- Sous Windows et macOS, les nouveautés depuis la 1.3 n'ont pas été essayées.
+- Sous macOS, les nouveautés depuis la 1.3 n'ont pas été essayées.
 
 ## Sécurité
 
@@ -129,7 +141,7 @@ La seconde commande garde la base de virus à jour. L'application avertit si la 
 - Interface web : la page demande le code. `run.sh` l'affiche dans le terminal ; sinon, lisez le fichier `api-token`. Il est oublié à la fermeture de l'onglet.
 - L'application et l'extension vérifient l'identité du serveur (HMAC) avant de lui envoyer le code.
 - L'extension Chrome est signée à l'installation avec une clé créée sur la machine, lisible par root seul (`/var/lib/videodownloader`).
-- Les catégories ne peuvent viser qu'un sous-dossier non caché du dossier personnel ou d'un disque externe. `DOWNLOAD_ROOTS` permet d'ajouter des dossiers.
+- Les catégories ne peuvent viser qu'un sous-dossier non caché du dossier personnel ou d'un disque externe. Sous Windows, `AppData` est refusé. `DOWNLOAD_ROOTS` permet d'ajouter des dossiers.
 - `aria2c` est lancé sur un port libre, avec un nouveau secret RPC à chaque démarrage.
 
 ## Réglages avancés
@@ -165,7 +177,7 @@ Extension (Manifest V3)   Application Qt 5   Page web
 | `desktop/` | Application de bureau PyQt5 |
 | `frontend/` | Page web |
 | `extension/` | Extension pour navigateur |
-| `scripts/` | Construction du paquet `.deb` |
+| `scripts/` | Construction du paquet `.deb` et de l'installateur Windows |
 | `tests/` | Tests automatiques |
 
 Lancer les tests (PyQt5 est nécessaire) :
@@ -177,7 +189,14 @@ python3 -m unittest discover -s tests
 Construire le paquet Linux :
 
 ```bash
-bash scripts/build_deb.sh 1.5
+bash scripts/build_deb.sh 1.6
+```
+
+Construire l'installateur Windows, sur Windows, avec Python 3.12, Inno Setup 6 et `choco install aria2` :
+
+```powershell
+pip install -r scripts/windows/requirements.txt
+powershell scripts/windows/build.ps1 -Version 1.6
 ```
 
 GitHub Actions construit les fichiers Linux, Windows et macOS à chaque envoi sur `main`, et les joint à chaque version publiée.
