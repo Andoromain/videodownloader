@@ -3,6 +3,7 @@
 Les téléchargements sont décrits comme ceux d'aria2, pour que l'application et
 la page web les affichent sans les distinguer.
 """
+import hashlib
 import json
 import os
 import re
@@ -13,10 +14,11 @@ import subprocess
 import threading
 
 import engine
+import errors
 
 MAX_RUNNING = 3
 STOP_TIMEOUT_S = 5
-MAX_ERROR_LENGTH = 300
+MAX_ERROR_LENGTH = 400
 QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360", "audio")
 # La hauteur évite de confondre deux qualités de la même vidéo.
 NAME_TEMPLATE = "%(title).150B [%(id)s]%(height& {}p|)s.%(ext)s"
@@ -64,12 +66,18 @@ def _integer(value):
 
 
 class _Job:
-    def __init__(self, url, quality, folder, limit):
+    """Un téléchargement : la page d'abord, puis les flux repérés."""
+
+    def __init__(self, url, quality, folder, limit, referer="", streams=(),
+                 title=""):
         self.id = "v" + secrets.token_hex(8)[:15]
         self.url, self.quality = url, quality
         self.folder, self.limit = folder, limit
+        self.page_title = title
+        self.sources = ((url, referer), *streams)
+        self.current = 0
         self.status = "waiting"
-        self.title = self.path = self.error = ""
+        self.title, self.path, self.error = "", "", ""
         self.total = self.done = self.speed = 0
         self.previous_parts = self.part_done = 0
         self.process = None
@@ -79,7 +87,8 @@ class _Job:
         try:
             if line.startswith(INFO):
                 info = json.loads(line[len(INFO):])
-                self.title = str(info.get("title") or "")
+                self.title = (self.page_title if self._is_stream() else ""
+                              ) or str(info.get("title") or "")
                 self.total = _integer(info.get("filesize_approx"))
             elif line.startswith(PROGRESS):
                 self._progress(json.loads(line[len(PROGRESS):]))
@@ -111,8 +120,32 @@ class _Job:
             self.status = "complete"
             self.done = self.total = os.path.getsize(self.path)
             return
-        self.status = "error"
-        self.error = self.error or "aucune vidéo téléchargeable à cette adresse"
+        cause = self.error or "aucune vidéo à cette adresse"
+        print(f"[videos] échec : {errors.without_query(self.source[0])} : "
+              f"{errors.without_query(cause)}")
+        if self.current + 1 < len(self.sources):
+            self.current += 1
+            self.restart()
+            return
+        self.status, self.error = "error", errors.explain(cause)
+
+    @property
+    def source(self):
+        return self.sources[self.current]
+
+    def _is_stream(self):
+        return bool(self.current or STREAMS.match(self.source[0]))
+
+    def name_template(self):
+        """Un flux n'a souvent pas de titre : on prend celui de la page."""
+        if not self._is_stream() or not self.page_title:
+            return NAME_TEMPLATE
+        # Sans la fin de l'adresse, qui change à chaque lecture.
+        address = self.source[0].split("?")[0].encode("utf-8")
+        mark = hashlib.sha256(address).hexdigest()[:8]
+        title = self.page_title.replace("$", " ").replace("~", " ")
+        title = title.strip().replace("%", "%%")
+        return f"{title} [{mark}]%(height& {{}}p|)s.%(ext)s"
 
     def describe(self):
         name = self.title.replace("/", "-") or self.url
@@ -134,9 +167,9 @@ class Videos:
         self._closed = False
         self.global_limit = "0"
 
-    def add(self, url, quality, folder, limit="0"):
+    def add(self, url, quality, folder, limit="0", **origin):
         engine.command()  # Échoue tout de suite si le moteur est absent.
-        job = _Job(url, quality, folder, limit)
+        job = _Job(url, quality, folder, limit, **origin)
         with self._lock:
             self._jobs = {**self._jobs, job.id: job}
             self._start_next()
@@ -152,8 +185,12 @@ class Videos:
                 running += 1
 
     def _command(self, job):
+        address, referer = job.source
         return [
             *engine.command(), "--js-runtimes", "node", "--no-playlist",
+            *(["--extractor-args", "generic:impersonate"]
+              if engine.is_complete() else []),
+            *(["--add-headers", f"Referer:{referer}"] if referer else []),
             "--quiet", "--no-warnings", "--no-simulate", "--progress",
             "--newline", "--continue", "--no-overwrites", "--no-mtime",
             "--progress-template", "download:" + PROGRESS
@@ -162,7 +199,8 @@ class Videos:
             "--print", "after_move:" + FILE + "%(filepath)j",
             *_format_options(job.quality),
             *_rate_options(job.limit, self.global_limit),
-            "--paths", job.folder, "--output", NAME_TEMPLATE, "--", job.url]
+            "--paths", job.folder, "--output", job.name_template(), "--",
+            address]
 
     def _start(self, job):
         try:
@@ -172,7 +210,7 @@ class Videos:
                 encoding="utf-8", errors="replace",
                 start_new_session=os.name == "posix")
         except (OSError, engine.EngineError) as err:
-            job.status, job.error = "error", str(err)
+            job.status, job.error = "error", errors.explain(str(err))
             return
         job.status = "active"
         threading.Thread(target=self._follow, args=(job, job.process),

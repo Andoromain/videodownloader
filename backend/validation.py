@@ -12,6 +12,9 @@ MAX_URLS = 100
 MAX_URL_LENGTH = 8192
 MAX_NAME_LENGTH = 200
 MAX_CATEGORY_LENGTH = 64
+MAX_TITLE_BYTES = 150
+MAX_STREAMS = 5
+MAX_AGENT_LENGTH = 400
 MAX_CONNECTIONS = 16
 MAX_TRIES = 100
 MAX_GRAB_DEPTH = 5
@@ -20,6 +23,10 @@ _LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
 _GID = re.compile(r"[0-9a-fA-F]{1,16}")
 _VIDEO_ID = re.compile(r"v[0-9a-f]{15}")
 _CHALLENGE = re.compile(r"[0-9A-Za-z_-]{16,128}")
+_CONTROL = re.compile(r"[\x00-\x20\x7f]")
+_AGENT = re.compile(r"[\x20-\x7e]+")
+# « $ » et « ~ » : yt-dlp les remplacerait par des chemins.
+_UNSAFE_TITLE = re.compile(r'[/\\:*?"<>|$~\x00-\x1f\x7f]+')
 _FORBIDDEN = re.compile(r'[/\\\x00-\x1f\x7f]')
 
 
@@ -28,7 +35,9 @@ class InvalidInput(ValueError):
 
 
 def url(value, schemes=DOWNLOAD_SCHEMES):
-    if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
+    # Un retour à la ligne permettrait d'ajouter des en-têtes HTTP.
+    if (not isinstance(value, str) or len(value) > MAX_URL_LENGTH
+            or _CONTROL.search(value)):
         raise InvalidInput("adresse invalide")
     try:
         parsed = urlparse(value)
@@ -45,6 +54,41 @@ def urls(value):
     if not isinstance(value, list) or not 0 < len(value) <= MAX_URLS:
         raise InvalidInput(f"entre 1 et {MAX_URLS} adresses requises")
     return [url(item) for item in value]
+
+
+def referer(value):
+    """Page d'origine, ou "" si elle n'est pas connue."""
+    return url(value, SITE_SCHEMES) if value else ""
+
+
+def user_agent(value):
+    if not value:
+        return ""
+    if (not isinstance(value, str) or len(value) > MAX_AGENT_LENGTH
+            or not _AGENT.fullmatch(value)):
+        raise InvalidInput("navigateur invalide")
+    return value
+
+
+def streams(value):
+    """Flux repérés par le navigateur : [(adresse, page d'origine)]."""
+    if not value:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_STREAMS:
+        raise InvalidInput("flux invalides")
+    if not all(isinstance(item, dict) for item in value):
+        raise InvalidInput("flux invalides")
+    return [(url(item.get("url"), SITE_SCHEMES), referer(item.get("referer")))
+            for item in value]
+
+
+def title(value):
+    """Titre de page rendu utilisable comme nom de fichier."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(_UNSAFE_TITLE.sub(" ", value).split()).lstrip(".- ")
+    return text.encode("utf-8")[:MAX_TITLE_BYTES].decode(
+        "utf-8", "ignore").strip()
 
 
 def file_name(value, max_length=MAX_NAME_LENGTH, label="nom de fichier"):
@@ -146,6 +190,10 @@ def folder(value, download_dir):
 def download_options(data):
     """Traduit la requête en options aria2, sans laisser passer les autres."""
     options = {}
+    if data.get("referer"):
+        options["referer"] = referer(data["referer"])
+    if data.get("user_agent"):
+        options["user-agent"] = user_agent(data["user_agent"])
     if data.get("out"):
         options["out"] = file_name(data["out"])
     for key, option in (("max_connections", "max-connection-per-server"),

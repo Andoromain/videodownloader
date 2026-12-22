@@ -115,6 +115,14 @@ class RowDelegate(QStyledItemDelegate):
         painter.drawPixmap(target, icons.pixmap(
             icons.file_kind(row["name"]), colors["muted"]))
         text = area.adjusted(ICON_SIZE + 12, 0, 0, 0)
+        if row["error"]:  # Deux lignes : le nom, puis la cause.
+            half = text.height() // 2
+            cause = text.adjusted(0, half - 2, 0, -4)
+            text = text.adjusted(0, 4, 0, 2 - half)
+            painter.setPen(QColor(colors["error"]))
+            painter.drawText(cause, Qt.AlignVCenter,
+                             painter.fontMetrics().elidedText(
+                                 row["error"], Qt.ElideRight, cause.width()))
         painter.setPen(QColor(colors["text"]))
         painter.drawText(text, Qt.AlignVCenter, painter.fontMetrics().elidedText(
             row["name"], Qt.ElideMiddle, text.width()))

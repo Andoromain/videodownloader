@@ -29,7 +29,7 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.1
+bash scripts/build_deb.sh 1.2
 sudo apt install ./dist/videodownloader_1.1_amd64.deb
 ```
 
@@ -128,6 +128,8 @@ Chaque nouvelle version de l'extension doit être signée à nouveau.
 
 - **Interface web** : collez une ou plusieurs URL, configurez catégorie, connexions, split, limite bande passante, planification
 - **Extension** : survolez une vidéo et cliquez sur **Télécharger**, ou cliquez sur l'icône de l'extension pour choisir parmi les vidéos de la page. Un clic droit fonctionne aussi sur un lien ou un média.
+- **Lecteurs intégrés** : l'extension retient, en mémoire et par onglet, les flux chargés par la page. Si le site n'est pas reconnu, l'application essaie ces flux. Lancez la lecture avant de cliquer sur **Télécharger**. Rien n'est envoyé avant votre clic.
+- **Non pris en charge** : vidéos protégées contre la copie (DRM) et vidéos qui demandent un compte.
 - **YouTube et autres sites** : installez une fois le moteur [yt-dlp](https://github.com/yt-dlp/yt-dlp) par **Outils → Moteur vidéo…**. `ffmpeg` est nécessaire pour les hautes qualités. Ne téléchargez que les vidéos que vous avez le droit de copier.
 - **Catégories** : créez des catégories avec dossiers dédiés et limite de bande passante
 - **Aspirateur de site** : saisissez une URL, profondeur et nombre max de fichiers, le site est aspiré récursivement

@@ -355,7 +355,7 @@ class EngineDialog(QDialog):
         intro = QLabel(
             "Les vidéos de YouTube et de nombreux autres sites passent par le "
             "logiciel libre <b>yt-dlp</b>. Il est téléchargé depuis son site "
-            "officiel (github.com, environ 3 Mo) et rangé dans votre dossier "
+            "officiel (github.com, environ 40 Mo) et rangé dans votre dossier "
             "personnel.<br><br>Si un site cesse de fonctionner, mettez le "
             "moteur à jour.")
         intro.setWordWrap(True)
@@ -375,6 +375,9 @@ class EngineDialog(QDialog):
     def _show(self, status):
         version = status.get("version")
         text = f"Version installée : {version}" if version else "Non installé"
+        if version and not status.get("complete"):
+            text += ("<br>C'est la version simple : certains sites la "
+                     "refusent. Cliquez sur <b>Mettre à jour</b>.")
         if not status.get("ffmpeg"):
             text += ("<br>ffmpeg est absent : la qualité des vidéos sera "
                      "limitée. Installez le paquet <b>ffmpeg</b>.")

@@ -3,6 +3,7 @@
  */
 const content = document.getElementById("content");
 const state = document.getElementById("state");
+let page = {};
 
 function make(tag, className, text) {
   const element = document.createElement(tag);
@@ -15,7 +16,7 @@ async function send(item, button) {
   button.disabled = true;
   state.className = "";
   state.textContent = "Envoi…";
-  const answer = await chrome.runtime.sendMessage({ action: "download", items: [item] });
+  const answer = await chrome.runtime.sendMessage({ action: "download", items: [item], page });
   state.className = answer.ok ? "" : "error";
   state.textContent = answer.message;
   button.disabled = answer.ok;
@@ -42,9 +43,9 @@ function makeCard(item) {
   return card;
 }
 
-function show({ page, files }) {
+function show({ page: video, files }) {
   const parts = [];
-  if (page) parts.push(make("h2", "", "Vidéo de cette page"), makeCard(page));
+  if (video) parts.push(make("h2", "", "Vidéo de cette page"), makeCard(video));
   if (files.length) {
     parts.push(make("h2", "", `Fichiers trouvés (${files.length})`), ...files.map(makeCard));
   }
@@ -54,10 +55,21 @@ function show({ page, files }) {
   content.replaceChildren(...parts);
 }
 
+// Ajoute ce que le navigateur a chargé, y compris dans les lecteurs intégrés.
+function withStreams(scan, streams) {
+  const seen = new Set(scan.files.map((file) => file.url));
+  const added = streams
+    .filter((item) => !seen.has(item.url) && !(scan.page && VD_YOUTUBE.test(new URL(scan.page.url).hostname)))
+    .map((item) => ({ ...item, name: vdName(item.url) || "Vidéo", host: new URL(item.url).host }));
+  return { ...scan, files: [...scan.files, ...added] };
+}
+
 async function start() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   try {
-    show(await chrome.tabs.sendMessage(tab.id, { action: "scan" }, { frameId: 0 }));
+    page = { tabId: tab.id, frameId: 0, title: tab.title, url: tab.url };
+    const scan = await chrome.tabs.sendMessage(tab.id, { action: "scan" }, { frameId: 0 });
+    show(withStreams(scan, await chrome.runtime.sendMessage({ action: "streams", tabId: tab.id })));
   } catch (err) {
     content.replaceChildren(make("p", "muted", "Page non analysable. Rechargez-la, puis réessayez."));
   }

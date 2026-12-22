@@ -6,6 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 import engine  # noqa: E402
+import errors  # noqa: E402
 import validation  # noqa: E402
 import videos  # noqa: E402
 
@@ -56,6 +57,49 @@ class JobTest(unittest.TestCase):
         self.assertFalse(validation.is_video_id("a" * 16))
 
 
+class FallbackTest(unittest.TestCase):
+    def test_streams_are_tried_after_the_page(self):
+        job = videos._Job("https://a.example/e/1", "best", "/tmp", "0",
+                          streams=(("https://b.example/m.m3u8?t=1",
+                                    "https://a.example/"),),
+                          title="Mon film 100%")
+        job.status = "active"
+        job.read("ERROR: Unsupported URL: https://a.example/e/1")
+        job.finish(1)
+        self.assertEqual(job.status, "waiting")
+        self.assertEqual(job.source[0], "https://b.example/m.m3u8?t=1")
+        self.assertTrue(job.name_template().startswith("Mon film 100%% ["))
+        job.status = "active"
+        job.read("ERROR: HTTP Error 403: Forbidden")
+        job.finish(1)
+        self.assertEqual(job.status, "error")
+        self.assertIn("refuse", job.error)
+
+
+class InputTest(unittest.TestCase):
+    def test_header_injection_is_refused(self):
+        for value in ("https://a.example/\r\nX: 1", "https://a.example/ b"):
+            with self.assertRaises(validation.InvalidInput):
+                validation.referer(value)
+        with self.assertRaises(validation.InvalidInput):
+            validation.user_agent("Mozilla\nX: 1")
+
+    def test_title_is_a_safe_name(self):
+        self.assertEqual(validation.title("../../.bashrc"), "bashrc")
+        self.assertEqual(validation.title("A/B : « C »?"), "A B « C »")
+        self.assertLessEqual(len(validation.title("é" * 200).encode()), 150)
+
+    def test_title_cannot_expand_to_a_path(self):
+        self.assertEqual(validation.title("$HOME/x ~root"), "HOME x root")
+        job = videos._Job("https://a.example/m.m3u8", "best", "/tmp", "0",
+                          title="~ ${HOME}")
+        self.assertNotRegex(job.name_template(), r"[$~]")
+
+    def test_error_hides_access_tokens(self):
+        text = errors.explain("HTTP Error 403 https://a.example/v?token=abc")
+        self.assertNotIn("abc", text)
+
+
 class CommandTest(unittest.TestCase):
     def test_lowest_limit_wins(self):
         self.assertEqual(videos._rate_options("0", "2M", "500K"),
@@ -64,14 +108,15 @@ class CommandTest(unittest.TestCase):
 
     def test_address_cannot_become_an_option(self):
         job = videos._Job("--exec=id", "best", "/tmp", "0")
-        with mock.patch.object(engine, "command", return_value=["yt-dlp"]):
+        with mock.patch.object(engine, "command", return_value=["yt-dlp"]), \
+                mock.patch.object(engine, "is_complete", return_value=False):
             command = videos.Videos()._command(job)
         self.assertEqual(command[-2:], ["--", "--exec=id"])
 
 
 class EngineTest(unittest.TestCase):
     def test_wrong_digest_installs_nothing(self):
-        answers = [b'{"tag_name": "1"}', b"0" * 64 + b"  yt-dlp\n", b"faux"]
+        answers = [b'{"tag_name": "1"}', b"0" * 64 + b"  " + engine.engine_name().encode() + b"\n", b"faux"]
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(engine, "data_dir", return_value=folder), \
                 mock.patch.object(engine, "_fetch", side_effect=answers):

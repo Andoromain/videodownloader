@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "VideoDownloader",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Télécharge les vidéos des pages web avec l'application VideoDownloader : bouton sur les vidéos, choix de la qualité, clic droit sur un lien.",
   "permissions": [
     "storage",
-    "contextMenus"
+    "contextMenus",
+    "webRequest"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -14,6 +15,7 @@
     "service_worker": "background.js",
     "scripts": [
       "server.js",
+      "detector.js",
       "background.js"
     ]
   },

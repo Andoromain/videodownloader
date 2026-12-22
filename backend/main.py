@@ -25,6 +25,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
 
 import engine
+import errors
 import security
 import validation
 from aria2 import Aria2, Aria2Error
@@ -309,7 +310,8 @@ class Handler(BaseHTTPRequestHandler):
             videos = _videos.describe()
 
             def norm(lst):
-                return lst if isinstance(lst, list) else []
+                return [{**item, "errorMessage": errors.explain(
+                    item.get("errorMessage"))} for item in lst or []]
             self._send_json({
                 "active": norm(active) + videos["active"],
                 "waiting": norm(waiting) + videos["waiting"],
@@ -405,8 +407,10 @@ class Handler(BaseHTTPRequestHandler):
 
         def start():
             if needs_engine(urls[0]):
-                return _videos.add(urls[0], "best", options["dir"], options.get(
-                    "max-download-limit", "0")), None
+                return _videos.add(
+                    urls[0], "best", options["dir"],
+                    options.get("max-download-limit", "0"),
+                    referer=options.get("referer", "")), None
             return aria2_call("aria2.addUri", urls, options)
 
         if data.get("schedule_at"):
@@ -424,7 +428,10 @@ class Handler(BaseHTTPRequestHandler):
                                     "qualité")
         category = validation.category_name(data.get("category") or "default")
         gid = _videos.add(address, quality, ensure_category_dir(category),
-                          validation.limit(data.get("bandwidth_limit") or "0"))
+                          validation.limit(data.get("bandwidth_limit") or "0"),
+                          referer=validation.referer(data.get("referer")),
+                          streams=validation.streams(data.get("streams")),
+                          title=validation.title(data.get("title")))
         self._send_result(None, gid=gid, category=category)
 
     def _install_engine(self, _data):
