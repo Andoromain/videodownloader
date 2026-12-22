@@ -3,7 +3,7 @@ import json
 import urllib.error
 import urllib.request
 
-from backend_process import BASE_URL, auth_headers, opener
+from backend_process import BASE_URL, auth_headers, opener, verify_server
 
 REQUEST_TIMEOUT_S = 15
 GRAB_TIMEOUT_S = 1800
@@ -22,6 +22,10 @@ class ApiError(Exception):
 
 
 def request(method, path, body=None, timeout=REQUEST_TIMEOUT_S):
+    try:
+        verify_server()
+    except (OSError, ValueError) as err:
+        raise ApiError(f"Serveur injoignable : {err}") from err
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         BASE_URL + path, data=data, method=method,

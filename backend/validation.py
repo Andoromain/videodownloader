@@ -18,6 +18,7 @@ MAX_GRAB_DEPTH = 5
 MAX_GRAB_FILES = 1000
 _LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
 _GID = re.compile(r"[0-9a-fA-F]{1,16}")
+_CHALLENGE = re.compile(r"[0-9A-Za-z_-]{16,128}")
 _FORBIDDEN = re.compile(r'[/\\\x00-\x1f\x7f]')
 
 
@@ -88,6 +89,12 @@ def schedule(value):
 def gid(value):
     if not _GID.fullmatch(value):
         raise InvalidInput("identifiant invalide")
+    return value
+
+
+def challenge(value):
+    if not _CHALLENGE.fullmatch(value):
+        raise InvalidInput("défi invalide")
     return value
 
 

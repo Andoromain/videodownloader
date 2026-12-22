@@ -15,12 +15,9 @@ Fonctionnalités :
 import json
 import os
 import signal
-import socket
-import subprocess
 import sys
 import threading
 import time
-import urllib.error
 import urllib.request
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -29,9 +26,8 @@ from urllib.parse import urlparse, parse_qs
 
 import security
 import validation
+from aria2 import Aria2, Aria2Error
 
-ARIA2_PORT = int(os.environ.get("ARIA2_PORT", "6800"))
-ARIA2_SECRET = security.aria2_secret()
 API_TOKEN = security.api_token()
 BACKEND_HOST = os.environ.get("BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
@@ -40,11 +36,8 @@ ALLOWED_HOSTS = security.allowed_hosts(BACKEND_PORT)
 MAX_BODY_BYTES = 1024 * 1024
 PUBLIC_API_PATHS = ("/api/version",)
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
-ARIA2_BIN = os.environ.get("ARIA2_BIN", "aria2c")
-RPC_ENDPOINT = f"http://127.0.0.1:{ARIA2_PORT}/jsonrpc"
 
-_rpc_id = 0
-_rpc_id_lock = threading.Lock()
+_aria2 = Aria2(DOWNLOAD_DIR)
 _scheduled_count = 0
 _scheduler_lock = threading.Lock()
 
@@ -89,33 +82,7 @@ def ensure_category_dir(cat_name):
 # aria2 RPC
 # ---------------------------------------------------------------------------
 def aria2_call(method, *params):
-    global _rpc_id
-    with _rpc_id_lock:
-        _rpc_id += 1
-        rid = _rpc_id
-    payload = {
-        "jsonrpc": "2.0",
-        "id": rid,
-        "method": method,
-        "params": [f"token:{ARIA2_SECRET}", *params],
-    }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(RPC_ENDPOINT, data=data,
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            body = resp.read()
-    except urllib.error.HTTPError as e:
-        body = e.read()  # aria2 décrit l'erreur dans le corps de la réponse.
-    except Exception as e:
-        return None, str(e)
-    obj = json.loads(body)
-    if "error" in obj and obj["error"]:
-        message = obj["error"].get("message", "unknown aria2 error")
-        if message == "Unauthorized":
-            message = f"un autre aria2c occupe le port {ARIA2_PORT}"
-        return None, message
-    return obj.get("result"), None
+    return _aria2.call(method, *params)
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +201,8 @@ ACTIONS = {
 
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Sous Windows, cette option laisserait un autre programme voler le port.
+    allow_reuse_address = os.name == "posix"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -300,9 +268,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._handle(self._delete)
 
-    def _get(self, path, _query):
+    def _get(self, path, query):
         if path == "/api/version":
+            challenge = query.get("challenge", [""])[0]
+            proof = {"proof": security.server_proof(
+                validation.challenge(challenge), API_TOKEN)} if challenge else {}
             self._send_json({
+                **proof,
                 "name": "VideoDownloader Backend",
                 "version": "2.0.0",
                 "backend": "aria2c RPC",
@@ -468,61 +440,6 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[backend] {self.address_string()} - {fmt % args}")
 
 
-def ensure_aria2_running():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(0.5)
-    try:
-        sock.connect(("127.0.0.1", ARIA2_PORT))
-        sock.close()
-        print("[backend] aria2c already reachable on RPC port")
-        return None
-    except Exception:
-        pass
-    sock.close()
-
-    print("[backend] Starting aria2c...")
-    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    ensure_category_dir("default")
-
-    args = [
-        ARIA2_BIN,
-        f"--conf-path={security.write_aria2_conf(ARIA2_SECRET)}",
-        "--enable-rpc",
-        "--rpc-listen-all=false",
-        f"--rpc-listen-port={ARIA2_PORT}",
-        f"--dir={DOWNLOAD_DIR}",
-        "--continue=true",
-        "--max-connection-per-server=16",
-        "--split=16",
-        "--min-split-size=1M",
-        "--max-overall-download-limit=0",
-    ]
-
-    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
-    try:
-        _wait_aria2_ready()
-    except KeyboardInterrupt:
-        proc.terminate()
-        raise
-    return proc
-
-
-def _wait_aria2_ready():
-    for _ in range(20):
-        time.sleep(0.5)
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.3)
-        try:
-            s.connect(("127.0.0.1", ARIA2_PORT))
-            s.close()
-            print("[backend] aria2c started and RPC ready")
-            return
-        except Exception:
-            s.close()
-    print("[backend] aria2c started but RPC port not reachable yet")
-
-
 def _raise_interrupt(_signum, _frame):
     raise KeyboardInterrupt
 
@@ -531,22 +448,24 @@ def main():
     # SIGTERM passe par le même arrêt propre que Ctrl+C (arrête aussi aria2c).
     signal.signal(signal.SIGTERM, _raise_interrupt)
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    aria2_proc = None
+    ensure_category_dir("default")
+    security.remove_old_secrets()
     try:
-        aria2_proc = ensure_aria2_running()
+        # Le port d'abord : s'il est pris, inutile de lancer aria2c.
         with ThreadingHTTPServer((BACKEND_HOST, BACKEND_PORT),
                                  Handler) as server:
+            _aria2.start()
             print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
-            print("[backend] Interface web : ajoutez #token=<code> à "
-                  "l'adresse. Code : "
+            print("[backend] Code de connexion : "
                   f"{os.path.join(security.config_dir(), security.TOKEN_FILE)}")
             print(f"[backend] Downloads: {os.path.abspath(DOWNLOAD_DIR)}")
             server.serve_forever()
     except KeyboardInterrupt:
         pass
+    except Aria2Error as err:
+        sys.exit(f"[backend] {err}")
     finally:
-        if aria2_proc:
-            aria2_proc.terminate()
+        _aria2.stop()
 
 
 if __name__ == "__main__":

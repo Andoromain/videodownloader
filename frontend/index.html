@@ -243,6 +243,17 @@ https://exemple.com/fichier.mp4"></textarea>
     </div>
   </div>
 
+  <!-- Connexion -->
+  <div class="modal" id="login">
+    <form class="modal-content" onsubmit="submitLogin(event)">
+      <h3>Connexion</h3>
+      <p>Collez le code affiché dans le terminal, ou contenu dans le fichier <code>api-token</code>.</p>
+      <input type="password" id="loginToken" autocomplete="off" required style="width:100%;">
+      <p id="loginState" role="alert" style="color:#c62828;"></p>
+      <div style="text-align:right;"><button type="submit">Se connecter</button></div>
+    </form>
+  </div>
+
   <!-- Modal: détail d'un téléchargement (arbre des fichiers) -->
   <div class="modal" id="modalFile">
     <div class="modal-content">
@@ -259,16 +270,26 @@ https://exemple.com/fichier.mp4"></textarea>
 const BASE = "";
 const TOKEN_KEY = "vd-token";
 
-// Le code arrive par #token=… : cette partie de l'adresse n'est jamais envoyée.
-function readToken() {
-  const match = window.location.hash.match(/^#token=([\w-]+)$/);
-  if (match) {
-    localStorage.setItem(TOKEN_KEY, match[1]);
-    history.replaceState(null, "", window.location.pathname);
-  }
-  return localStorage.getItem(TOKEN_KEY) || "";
+// Gardé pour cet onglet seulement. Retire aussi le code stocké par la version 0.7.
+localStorage.removeItem(TOKEN_KEY);
+let token = sessionStorage.getItem(TOKEN_KEY) || "";
+
+function showLogin(message) {
+  document.getElementById("loginState").textContent = message;
+  document.getElementById("login").classList.add("show");
 }
-const TOKEN = readToken();
+
+function submitLogin(event) {
+  event.preventDefault();
+  const input = document.getElementById("loginToken");
+  token = input.value.trim();
+  sessionStorage.setItem(TOKEN_KEY, token);
+  input.value = "";
+  document.getElementById("login").classList.remove("show");
+  refresh();
+  loadVersion();
+  loadCategoriesSelect();
+}
 
 // Les noms de fichiers viennent d'Internet : toujours les échapper.
 function esc(value) {
@@ -316,10 +337,11 @@ function showTab(name) {
 }
 
 async function fetchJSON(path, opts = {}) {
-  const headers = { ...(opts.headers || {}), "Authorization": `Bearer ${TOKEN}` };
+  const headers = { ...(opts.headers || {}), "Authorization": `Bearer ${token}` };
   const res = await fetch(BASE + path, { ...opts, headers });
   if (res.status === 204) return {};
   const data = await res.json();
+  if (res.status === 401) showLogin(token ? "Code invalide." : "");
   if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
   return data;
 }

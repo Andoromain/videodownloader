@@ -1,3 +1,4 @@
+import io
 import os
 import sys
 import unittest
@@ -40,9 +41,15 @@ class BackendProcessTest(unittest.TestCase):
                 backend.ensure_started()
         self.assertFalse(backend.owned)
 
-    def test_other_program_on_port_is_not_ready(self):
-        with mock.patch.object(bp, "get_json", return_value={"name": "autre"}):
-            self.assertFalse(bp.is_ready())
+    def test_token_is_never_sent_to_an_impostor(self):
+        answer = io.BytesIO(b'{"name": "VideoDownloader Backend", "proof": "x"}')
+        with mock.patch.object(bp, "api_token", return_value="secret-code"), \
+                mock.patch.object(bp.opener, "open",
+                                  return_value=answer) as opened:
+            with self.assertRaises(bp.UntrustedServerError):
+                bp.get_json("/api/downloads")
+        self.assertEqual(opened.call_count, 1)
+        self.assertNotIn("secret-code", str(opened.call_args))
 
 
 if __name__ == "__main__":

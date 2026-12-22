@@ -24,21 +24,33 @@ python3 "$BACKEND_DIR/main.py" &
 BACKEND_PID=$!
 echo "Backend PID: $BACKEND_PID"
 
-for i in $(seq 1 20); do
-  if curl -s http://localhost:8090/api/version >/dev/null 2>&1; then
-    echo "Backend prêt."
-    break
-  fi
+# Vérifie que c'est bien notre backend qui répond, et non un autre programme.
+backend_ready() {
+  python3 -c "import sys; sys.path.insert(0, 'desktop'); import backend_process as b; sys.exit(not b.is_ready())"
+}
+
+READY=""
+for _ in $(seq 1 30); do
+  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then break; fi
+  if backend_ready; then READY=1; break; fi
   sleep 0.5
 done
+if [[ -z "$READY" ]]; then
+  echo "Le backend n'a pas démarré. Le port 8090 est peut-être déjà utilisé." >&2
+  kill "$BACKEND_PID" 2>/dev/null || true
+  exit 1
+fi
+echo "Backend prêt."
 
-TOKEN="$(python3 -c "import sys; sys.path.insert(0, '$BACKEND_DIR'); import security; print(security.api_token())")"
-UI_URL="http://localhost:8090/#token=$TOKEN"
+# Le code n'est jamais passé au navigateur en argument : ps le montrerait à tous.
+echo ""
+echo "Code de connexion à coller dans la page :"
+python3 -c "import sys; sys.path.insert(0, '$BACKEND_DIR'); import security; print('  ' + security.api_token())"
 
 if command -v xdg-open &>/dev/null; then
-  xdg-open "$UI_URL" &
+  xdg-open http://localhost:8090 &
 elif command -v open &>/dev/null; then
-  open "$UI_URL" &
+  open http://localhost:8090 &
 fi
 
 echo ""

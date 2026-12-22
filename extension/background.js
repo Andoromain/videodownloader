@@ -3,7 +3,9 @@
  * Seul ce script connaît le code de connexion : les pages web n'y ont pas accès.
  */
 
-const API_URL = "http://127.0.0.1:8090/api/download";
+importScripts("server.js");
+
+const API_URL = `${BASE_URL}/api/download`;
 const MAX_URLS = 50;
 const BADGE_MS = 4000;
 
@@ -53,6 +55,10 @@ async function sendToBackend(urls) {
   }
   let added = 0;
   try {
+    if (!(await verifyServer(token))) {
+      requestConnection("Code invalide, ou un autre programme occupe le port 8090");
+      return;
+    }
     for (const url of valid) {
       const result = await sendUrl(url, token);
       if (result === "unauthorized") {

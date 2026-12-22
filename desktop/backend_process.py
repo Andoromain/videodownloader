@@ -1,13 +1,13 @@
 """Démarrage, surveillance et arrêt du backend VideoDownloader."""
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
 import urllib.request
 from functools import lru_cache
 
-BACKEND_NAME = "VideoDownloader Backend"
 BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
 BASE_URL = f"http://127.0.0.1:{BACKEND_PORT}"
 BACKEND_DIR = os.path.join(
@@ -27,13 +27,36 @@ class BackendError(Exception):
     """Le backend n'a pas pu être démarré."""
 
 
+class UntrustedServerError(OSError):
+    """Le port est tenu par un programme qui ne connaît pas le code."""
+
+
+@lru_cache(maxsize=1)
+def _security():
+    """Module du backend, situé hors du dossier de l'application."""
+    if BACKEND_DIR not in sys.path:
+        sys.path.append(BACKEND_DIR)
+    import security
+    return security
+
+
 @lru_cache(maxsize=1)
 def api_token():
     """Code partagé avec le backend, lu dans le même fichier privé."""
-    if BACKEND_DIR not in sys.path:
-        sys.path.append(BACKEND_DIR)
-    import security  # Module du backend, hors du dossier de l'application.
-    return security.api_token()
+    return _security().api_token()
+
+
+def verify_server(timeout=2):
+    """Exige du serveur la preuve qu'il connaît le code, avant de l'envoyer."""
+    challenge = secrets.token_urlsafe(32)
+    url = f"{BASE_URL}/api/version?challenge={challenge}"
+    with opener.open(url, timeout=timeout) as resp:
+        info = json.load(resp)
+    proof = info.get("proof") if isinstance(info, dict) else None
+    if not _security().proof_valid(proof, challenge, api_token()):
+        raise UntrustedServerError(
+            f"le programme sur le port {BACKEND_PORT} n'est pas "
+            "VideoDownloader, ou sa version est trop ancienne")
 
 
 def auth_headers():
@@ -41,6 +64,7 @@ def auth_headers():
 
 
 def get_json(path, timeout=2):
+    verify_server(timeout)
     request = urllib.request.Request(BASE_URL + path, headers=auth_headers())
     with opener.open(request, timeout=timeout) as resp:
         return json.load(resp)
@@ -49,9 +73,10 @@ def get_json(path, timeout=2):
 def is_ready():
     """Vrai seulement si c'est bien VideoDownloader qui répond sur le port."""
     try:
-        return get_json("/api/version").get("name") == BACKEND_NAME
-    except (OSError, ValueError, AttributeError):
+        verify_server()
+    except (OSError, ValueError):
         return False
+    return True
 
 
 def count_pending(downloads):

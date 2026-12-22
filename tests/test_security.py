@@ -28,6 +28,15 @@ class SecretsTest(unittest.TestCase):
             self.assertFalse(security.token_valid(header, "abc"))
 
 
+class ProofTest(unittest.TestCase):
+    def test_proof_depends_on_token_and_challenge(self):
+        proof = security.server_proof("defi", "code")
+        self.assertTrue(security.proof_valid(proof, "defi", "code"))
+        for args in ((proof, "autre", "code"), (proof, "defi", "autre"),
+                     (None, "defi", "code"), ("é", "defi", "code")):
+            self.assertFalse(security.proof_valid(*args))
+
+
 class OriginTest(unittest.TestCase):
     def test_hosts(self):
         self.assertTrue(security.host_allowed("localhost:8090", HOSTS))

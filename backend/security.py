@@ -1,12 +1,13 @@
 """Secrets locaux et contrôle de l'origine des requêtes."""
+import hashlib
 import hmac
 import os
 import secrets
 import sys
 
 TOKEN_FILE = "api-token"
-ARIA2_SECRET_FILE = "aria2-secret"
-ARIA2_CONF_FILE = "aria2.conf"
+OBSOLETE_FILES = ("aria2-secret", "aria2.conf")
+PROOF_PREFIX = "videodownloader-server:"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 EXTENSION_SCHEMES = ("chrome-extension://", "moz-extension://")
 MIN_SECRET_LENGTH = 32
@@ -53,17 +54,31 @@ def api_token():
     return _load_or_create(TOKEN_FILE)
 
 
-def aria2_secret():
-    return os.environ.get("ARIA2_SECRET") or _load_or_create(ARIA2_SECRET_FILE)
+def server_proof(challenge, token):
+    """Prouve que le serveur connaît le code, sans jamais le révéler."""
+    message = f"{PROOF_PREFIX}{challenge}".encode("utf-8")
+    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def proof_valid(proof, challenge, token):
+    return isinstance(proof, str) and hmac.compare_digest(
+        proof.encode("utf-8"), server_proof(challenge, token).encode("utf-8"))
 
 
 def write_aria2_conf(secret):
     """Le secret passe par un fichier : la ligne de commande est publique."""
-    if "\n" in secret:
-        raise ValueError("ARIA2_SECRET ne doit pas contenir de saut de ligne")
-    path = os.path.join(config_dir(), ARIA2_CONF_FILE)
+    path = os.path.join(config_dir(), f"aria2-{os.getpid()}.conf")
     _write_private(path, f"rpc-secret={secret}\n")
     return path
+
+
+def remove_old_secrets():
+    """Supprime les secrets aria2 permanents de la version 0.7."""
+    for name in OBSOLETE_FILES:
+        try:
+            os.remove(os.path.join(config_dir(), name))
+        except FileNotFoundError:
+            continue
 
 
 def allowed_hosts(port):
