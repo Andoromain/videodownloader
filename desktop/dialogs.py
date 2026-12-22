@@ -318,9 +318,10 @@ class ExtensionDialog(QDialog):
     def _build_connect(self):
         self._add_text("2. Connecter l'extension", "title")
         self._add_text(
-            "Copiez le code, puis cliquez sur l'icône de l'extension depuis "
-            "une page web. Collez-le dans la page qui s'ouvre et cliquez sur "
-            "<b>Connecter</b>. À faire une seule fois par navigateur.")
+            "Copiez le code. Dans le navigateur, cliquez sur l'icône de "
+            "l'extension, puis sur <b>Connexion à l'application</b>. Collez "
+            "le code et cliquez sur <b>Connecter</b>. À faire une seule fois "
+            "par navigateur.")
         field = QLineEdit(self._token)
         field.setReadOnly(True)
         field.setEchoMode(QLineEdit.Password)
@@ -342,6 +343,53 @@ class ExtensionDialog(QDialog):
     def _copy_token(self):
         QApplication.clipboard().setText(self._token)
         self._copy.setText("Code copié")
+
+
+class EngineDialog(QDialog):
+    """Installe ou met à jour yt-dlp, qui lit YouTube et d'autres sites."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Moteur vidéo")
+        self.setMinimumWidth(460)
+        intro = QLabel(
+            "Les vidéos de YouTube et de nombreux autres sites passent par le "
+            "logiciel libre <b>yt-dlp</b>. Il est téléchargé depuis son site "
+            "officiel (github.com, environ 3 Mo) et rangé dans votre dossier "
+            "personnel.<br><br>Si un site cesse de fonctionner, mettez le "
+            "moteur à jour.")
+        intro.setWordWrap(True)
+        self._state = QLabel("Vérification…")
+        self._state.setWordWrap(True)
+        self._button = QPushButton("Installer")
+        self._button.setObjectName("primary")
+        self._button.setEnabled(False)
+        self._button.clicked.connect(self._install)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(12)
+        for widget in (intro, self._state, self._button):
+            layout.addWidget(widget)
+        run_async(api.engine_status, self._show, self._fail)
+
+    def _show(self, status):
+        version = status.get("version")
+        text = f"Version installée : {version}" if version else "Non installé"
+        if not status.get("ffmpeg"):
+            text += ("<br>ffmpeg est absent : la qualité des vidéos sera "
+                     "limitée. Installez le paquet <b>ffmpeg</b>.")
+        self._state.setText(text)
+        self._button.setText("Mettre à jour" if version else "Installer")
+        self._button.setEnabled(True)
+
+    def _fail(self, message):
+        self._state.setText(message)
+        self._button.setEnabled(True)
+
+    def _install(self):
+        self._button.setEnabled(False)
+        self._state.setText("Téléchargement et vérification…")
+        run_async(api.install_engine, self._show, self._fail)
 
 
 class LimitDialog(QDialog):

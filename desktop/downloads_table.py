@@ -40,7 +40,7 @@ class DownloadsModel(QAbstractTableModel):
         if role == Qt.DisplayRole:
             return row[COLUMNS[index.column()][0]]
         if role == Qt.ToolTipRole:
-            return row["path"] or row["name"]
+            return row["error"] or row["path"] or row["name"]
         return None
 
     def set_rows(self, rows):

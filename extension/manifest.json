@@ -1,11 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "VideoDownloader Detector",
-  "version": "2.4.0",
-  "description": "Détecte les vidéos et flux HLS/DASH sur les pages et les envoie à l'application VideoDownloader. Menu contextuel clic-droit sur tout lien ou média.",
+  "name": "VideoDownloader",
+  "version": "3.0.0",
+  "description": "Télécharge les vidéos des pages web avec l'application VideoDownloader : bouton sur les vidéos, choix de la qualité, clic droit sur un lien.",
   "permissions": [
-    "webRequest",
-    "tabs",
     "storage",
     "contextMenus"
   ],
@@ -14,7 +12,10 @@
   ],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["server.js", "background.js"]
+    "scripts": [
+      "server.js",
+      "background.js"
+    ]
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
@@ -23,7 +24,11 @@
     "gecko": {
       "id": "videodownloader@andoromain.github.io",
       "strict_min_version": "140.0",
-      "data_collection_permissions": { "required": ["none"] }
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
     }
   },
   "options_ui": {
@@ -32,14 +37,22 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_end"
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "media.js",
+        "content.js",
+        "overlay.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
     }
   ],
   "action": {
-    "default_title": "Détecter les vidéos sur cette page",
-    "default_icon": "icons/icon-48.png"
+    "default_title": "VideoDownloader",
+    "default_icon": "icons/icon-48.png",
+    "default_popup": "popup.html"
   },
   "icons": {
     "48": "icons/icon-48.png",

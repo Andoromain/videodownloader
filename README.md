@@ -29,8 +29,8 @@ Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur **ar
 Interface native Qt 5, sans navigateur : liste des téléchargements avec progression, vitesse et temps restant, filtres par état, recherche, thèmes clair et sombre.
 
 ```bash
-bash scripts/build_deb.sh 1.0
-sudo apt install ./dist/videodownloader_1.0_amd64.deb
+bash scripts/build_deb.sh 1.1
+sudo apt install ./dist/videodownloader_1.1_amd64.deb
 ```
 
 Tests : `python3 -m unittest discover -s tests`
@@ -104,7 +104,7 @@ Avec le paquet `.deb`, l'icône **VideoDownloader** ouvre une application de bur
 
 **Autres cas** (Edge, Windows, macOS) : ouvrez `chrome://extensions`, activez le **Mode développeur**, cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier `extension/`. Dans Firefox, `about:debugging#/runtime/this-firefox` permet un essai jusqu'à la fermeture du navigateur.
 
-Ensuite, dans l'application, ouvrez **Outils → Extension du navigateur…**, copiez le code et collez-le dans la page qui s'ouvre au premier clic sur l'icône de l'extension.
+Ensuite, dans l'application, ouvrez **Outils → Extension du navigateur…**, copiez le code et collez-le dans la page **Connexion à l'application** de l'extension.
 
 ### Signer l'extension pour Firefox
 
@@ -127,7 +127,8 @@ Chaque nouvelle version de l'extension doit être signée à nouveau.
 ## Utilisation
 
 - **Interface web** : collez une ou plusieurs URL, configurez catégorie, connexions, split, limite bande passante, planification
-- **Extension** : clic sur l'icône pour analyser la page, ou clic-droit sur un lien/média → "Télécharger avec VideoDownloader"
+- **Extension** : survolez une vidéo et cliquez sur **Télécharger**, ou cliquez sur l'icône de l'extension pour choisir parmi les vidéos de la page. Un clic droit fonctionne aussi sur un lien ou un média.
+- **YouTube et autres sites** : installez une fois le moteur [yt-dlp](https://github.com/yt-dlp/yt-dlp) par **Outils → Moteur vidéo…**. `ffmpeg` est nécessaire pour les hautes qualités. Ne téléchargez que les vidéos que vous avez le droit de copier.
 - **Catégories** : créez des catégories avec dossiers dédiés et limite de bande passante
 - **Aspirateur de site** : saisissez une URL, profondeur et nombre max de fichiers, le site est aspiré récursivement
 

@@ -10,8 +10,8 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QHBoxLayout, QLabel,
 import api
 import icons
 from backend_process import api_token, pending_downloads
-from dialogs import (AddDialog, CategoriesDialog, ExtensionDialog,
-                     GrabberDialog, LimitDialog)
+from dialogs import (AddDialog, CategoriesDialog, EngineDialog,
+                     ExtensionDialog, GrabberDialog, LimitDialog)
 from downloads_table import DownloadsTable
 from sidebar import Sidebar
 from tasks import run_async
@@ -158,6 +158,8 @@ class MainWindow(QMainWindow):
         tools.addAction(self._action(
             "Extension du navigateur…", "link",
             lambda: ExtensionDialog(api_token(), self).exec_()))
+        tools.addAction(self._action("Moteur vidéo…", "resume",
+                                     lambda: EngineDialog(self).exec_()))
         themes = self.menuBar().addMenu("&Affichage").addMenu("Thème")
         group = QActionGroup(self)
         for text, mode in THEMES:

@@ -18,6 +18,7 @@ MAX_GRAB_DEPTH = 5
 MAX_GRAB_FILES = 1000
 _LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
 _GID = re.compile(r"[0-9a-fA-F]{1,16}")
+_VIDEO_ID = re.compile(r"v[0-9a-f]{15}")
 _CHALLENGE = re.compile(r"[0-9A-Za-z_-]{16,128}")
 _FORBIDDEN = re.compile(r'[/\\\x00-\x1f\x7f]')
 
@@ -89,6 +90,16 @@ def schedule(value):
 def gid(value):
     if not _GID.fullmatch(value):
         raise InvalidInput("identifiant invalide")
+    return value
+
+
+def is_video_id(value):
+    return bool(_VIDEO_ID.fullmatch(value))
+
+
+def choice(value, choices, label):
+    if value not in choices:
+        raise InvalidInput(f"{label} : valeur inconnue")
     return value
 
 

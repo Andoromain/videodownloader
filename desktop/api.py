@@ -7,6 +7,7 @@ from backend_process import BASE_URL, auth_headers, opener, verify_server
 
 REQUEST_TIMEOUT_S = 15
 GRAB_TIMEOUT_S = 1800
+ENGINE_TIMEOUT_S = 240
 MAX_CONNECTIONS = 16  # Maximum accepté par aria2 pour un même serveur.
 URL_SCHEMES = ("http://", "https://", "ftp://", "sftp://", "magnet:")
 SIZE_UNITS = ("o", "Ko", "Mo", "Go", "To")
@@ -81,6 +82,14 @@ def grab_site(url, depth, max_files, category):
     return request("POST", "/api/site-grab", {
         "url": url, "max_depth": depth, "max_files": max_files,
         "category": category}, timeout=GRAB_TIMEOUT_S)
+
+
+def engine_status():
+    return request("GET", "/api/video/engine", timeout=ENGINE_TIMEOUT_S)
+
+
+def install_engine():
+    return request("POST", "/api/video/engine", {}, timeout=ENGINE_TIMEOUT_S)
 
 
 def set_global_limit(limit_kb):
@@ -158,6 +167,7 @@ def to_row(item):
         "name": path.rsplit("/", 1)[-1] or uris[0].get("uri", "")
         or item.get("gid", ""),
         "category": folder.rstrip("/").rsplit("/", 1)[-1],
+        "error": item.get("errorMessage") or "",
         "status": status, "status_label": STATUS_LABELS.get(status, status),
         "percent": done * 100 // total if total else 0,
         "size": format_size(total) if total else "",

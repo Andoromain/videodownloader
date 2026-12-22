@@ -24,9 +24,11 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
 
+import engine
 import security
 import validation
 from aria2 import Aria2, Aria2Error
+from videos import QUALITIES, Videos, needs_engine
 
 API_TOKEN = security.api_token()
 BACKEND_HOST = os.environ.get("BACKEND_HOST", "127.0.0.1")
@@ -38,6 +40,7 @@ PUBLIC_API_PATHS = ("/api/version",)
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
 
 _aria2 = Aria2(DOWNLOAD_DIR)
+_videos = Videos()
 _scheduled_count = 0
 _scheduler_lock = threading.Lock()
 
@@ -239,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
             route(path, parse_qs(parsed.query))
         except validation.InvalidInput as err:
             self._send_json({"error": str(err)}, 400)
+        except engine.EngineError as err:
+            self._send_json({"error": str(err)}, 409)
 
     def _read_json(self):
         if self.headers.get_content_type() != "application/json":
@@ -299,14 +304,16 @@ class Handler(BaseHTTPRequestHandler):
             stopped, _ = aria2_call("aria2.tellStopped", 0, 200,
                                     ["gid", "status", "totalLength",
                                      "completedLength", "downloadSpeed",
-                                     "uploadSpeed", "files", "dir"])
+                                     "uploadSpeed", "files", "dir",
+                                     "errorMessage"])
+            videos = _videos.describe()
 
             def norm(lst):
                 return lst if isinstance(lst, list) else []
             self._send_json({
-                "active": norm(active),
-                "waiting": norm(waiting),
-                "stopped": norm(stopped),
+                "active": norm(active) + videos["active"],
+                "waiting": norm(waiting) + videos["waiting"],
+                "stopped": norm(stopped) + videos["stopped"],
                 "scheduled": _scheduled_count,
                 "aria2_error": err,
             })
@@ -318,7 +325,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"categories": cats})
             return
 
+        if path == "/api/video/engine":
+            self._send_json(engine.status())
+            return
+
         if path.startswith("/api/download/"):
+            video = _videos.find(path.split("/api/download/")[1])
+            if video:
+                self._send_json(video)
+                return
             gid = validation.gid(path.split("/api/download/")[1])
             info, err = aria2_call("aria2.tellStatus", gid,
                                    ["gid", "status", "totalLength",
@@ -371,6 +386,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/categories": self._add_category,
             "/api/global-option": self._set_global_option,
             "/api/site-grab": self._grab_site,
+            "/api/video": self._add_video,
+            "/api/video/engine": self._install_engine,
         }
         if path in routes:
             routes[path](self._read_json())
@@ -385,15 +402,33 @@ class Handler(BaseHTTPRequestHandler):
         category = validation.category_name(data.get("category") or "default")
         options = {**validation.download_options(data),
                    "dir": ensure_category_dir(category)}
+
+        def start():
+            if needs_engine(urls[0]):
+                return _videos.add(urls[0], "best", options["dir"], options.get(
+                    "max-download-limit", "0")), None
+            return aria2_call("aria2.addUri", urls, options)
+
         if data.get("schedule_at"):
             run_at = validation.schedule(data["schedule_at"])
-            _schedule_download(
-                run_at, lambda: aria2_call("aria2.addUri", urls, options))
+            _schedule_download(run_at, start)
             self._send_result(None, scheduled=True, run_at=run_at,
                               category=category)
             return
-        gid, err = aria2_call("aria2.addUri", urls, options)
+        gid, err = start()
         self._send_result(err, gid=gid, category=category, dir=options["dir"])
+
+    def _add_video(self, data):
+        address = validation.url(data.get("url"), validation.SITE_SCHEMES)
+        quality = validation.choice(data.get("quality") or "best", QUALITIES,
+                                    "qualité")
+        category = validation.category_name(data.get("category") or "default")
+        gid = _videos.add(address, quality, ensure_category_dir(category),
+                          validation.limit(data.get("bandwidth_limit") or "0"))
+        self._send_result(None, gid=gid, category=category)
+
+    def _install_engine(self, _data):
+        self._send_result(None, **engine.install())
 
     def _add_category(self, data):
         name = validation.category_name(data.get("name"))
@@ -409,6 +444,7 @@ class Handler(BaseHTTPRequestHandler):
     def _set_global_option(self, data):
         key, value = validation.global_option(data.get("key"),
                                               data.get("value"))
+        _videos.global_limit = value
         _, err = aria2_call("aria2.changeGlobalOption", {key: value})
         self._send_result(err, key=key, value=value)
 
@@ -428,6 +464,9 @@ class Handler(BaseHTTPRequestHandler):
         method = ACTIONS.get(action)
         if not method:
             raise validation.InvalidInput("action inconnue")
+        if validation.is_video_id(gid):
+            self._send_result(_videos.run_action(gid, action), gid=gid)
+            return
         _, err = aria2_call(method, validation.gid(gid))
         self._send_result(err, gid=gid)
 
@@ -466,6 +505,7 @@ def main():
     except Aria2Error as err:
         sys.exit(f"[backend] {err}")
     finally:
+        _videos.stop()
         _aria2.stop()
 
 
