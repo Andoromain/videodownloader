@@ -27,6 +27,8 @@ from urllib.parse import urlparse, parse_qs
 import engine
 import errors
 import security
+import state
+import updates
 import validation
 from aria2 import Aria2, Aria2Error
 from videos import QUALITIES, Videos, needs_engine
@@ -37,6 +39,8 @@ BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8090"))
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "./downloads")
 ALLOWED_HOSTS = security.allowed_hosts(BACKEND_PORT)
 MAX_BODY_BYTES = 1024 * 1024
+MAX_TORRENT_BODY = 15 * 1024 * 1024
+TORRENT_KEYS = ("bittorrent", "infoHash", "followedBy")
 PUBLIC_API_PATHS = ("/api/version",)
 CATEGORIES_FILE = os.path.join(DOWNLOAD_DIR, ".categories.json")
 
@@ -245,12 +249,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": str(err)}, 400)
         except engine.EngineError as err:
             self._send_json({"error": str(err)}, 409)
+        except updates.UpdateError as err:
+            self._send_json({"error": str(err)}, 502)
 
-    def _read_json(self):
+    def _read_json(self, max_bytes=MAX_BODY_BYTES):
         if self.headers.get_content_type() != "application/json":
             raise validation.InvalidInput("Content-Type application/json requis")
         length = validation.integer(self.headers.get("Content-Length", 0),
-                                    "Content-Length", 0, MAX_BODY_BYTES)
+                                    "Content-Length", 0, max_bytes)
         try:
             data = json.loads(self.rfile.read(length))
         except ValueError as err:
@@ -297,21 +303,27 @@ class Handler(BaseHTTPRequestHandler):
                                    ["gid", "status", "totalLength",
                                     "completedLength", "downloadSpeed",
                                     "uploadSpeed", "files", "dir",
-                                    "maxDownloadSpeed", "connections"])
+                                    "maxDownloadSpeed", "connections",
+                                    *TORRENT_KEYS])
             waiting, _ = aria2_call("aria2.tellWaiting", 0, 500,
                                     ["gid", "status", "totalLength",
                                      "completedLength", "downloadSpeed",
-                                     "uploadSpeed", "files", "dir"])
+                                     "uploadSpeed", "files", "dir",
+                                    *TORRENT_KEYS])
             stopped, _ = aria2_call("aria2.tellStopped", 0, 200,
                                     ["gid", "status", "totalLength",
                                      "completedLength", "downloadSpeed",
                                      "uploadSpeed", "files", "dir",
-                                     "errorMessage"])
+                                     "errorMessage",
+                                    *TORRENT_KEYS])
             videos = _videos.describe()
 
             def norm(lst):
                 return [{**item, "errorMessage": errors.explain(
-                    item.get("errorMessage"))} for item in lst or []]
+                    item.get("errorMessage"))} for item in lst or []
+                        # Lien magnet ou fichier .torrent déjà remplacé par
+                        # le téléchargement qu'il décrit.
+                        if not item.get("followedBy")]
             self._send_json({
                 "active": norm(active) + videos["active"],
                 "waiting": norm(waiting) + videos["waiting"],
@@ -329,6 +341,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/video/engine":
             self._send_json(engine.status())
+            return
+
+        if path == "/api/update":
+            self._send_json(updates.check(
+                force=query.get("force", [""])[0] == "1"))
             return
 
         if path.startswith("/api/download/"):
@@ -391,7 +408,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/video": self._add_video,
             "/api/video/engine": self._install_engine,
         }
-        if path in routes:
+        if path == "/api/torrent":
+            self._add_torrent(self._read_json(MAX_TORRENT_BODY))
+        elif path in routes:
             routes[path](self._read_json())
         elif path.startswith("/api/download/"):
             self._run_action(path.split("/api/download/")[1],
@@ -413,6 +432,19 @@ class Handler(BaseHTTPRequestHandler):
                     referer=options.get("referer", "")), None
             return aria2_call("aria2.addUri", urls, options)
 
+        self._start_or_schedule(data, start, category, options["dir"])
+
+    def _add_torrent(self, data):
+        content = validation.torrent(data.get("torrent"))
+        category = validation.category_name(data.get("category") or "default")
+        # Les noms viennent du torrent.
+        options = {**validation.download_options({**data, "out": None}),
+                   "dir": ensure_category_dir(category)}
+        self._start_or_schedule(
+            data, lambda: aria2_call("aria2.addTorrent", content, [], options),
+            category, options["dir"])
+
+    def _start_or_schedule(self, data, start, category, folder):
         if data.get("schedule_at"):
             run_at = validation.schedule(data["schedule_at"])
             _schedule_download(run_at, start)
@@ -420,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
                               category=category)
             return
         gid, err = start()
-        self._send_result(err, gid=gid, category=category, dir=options["dir"])
+        self._send_result(err, gid=gid, category=category, dir=folder)
 
     def _add_video(self, data):
         address = validation.url(data.get("url"), validation.SITE_SCHEMES)
@@ -469,10 +501,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _run_action(self, gid, action):
         method = ACTIONS.get(action)
-        if not method:
+        if not method and action != "retry":
             raise validation.InvalidInput("action inconnue")
         if validation.is_video_id(gid):
             self._send_result(_videos.run_action(gid, action), gid=gid)
+            return
+        if action == "retry":
+            gid, err = _aria2.retry(validation.gid(gid))
+            self._send_result(err, gid=gid)
             return
         _, err = aria2_call(method, validation.gid(gid))
         self._send_result(err, gid=gid)
@@ -501,7 +537,8 @@ def main():
         # Le port d'abord : s'il est pris, inutile de lancer aria2c.
         with ThreadingHTTPServer((BACKEND_HOST, BACKEND_PORT),
                                  Handler) as server:
-            _aria2.start()
+            _aria2.start(state.aria2_path(BACKEND_PORT))
+            _videos.restore(state.videos_path(BACKEND_PORT))
             print(f"[backend] Listening on http://{BACKEND_HOST}:{BACKEND_PORT}")
             print("[backend] Code de connexion : "
                   f"{os.path.join(security.config_dir(), security.TOKEN_FILE)}")

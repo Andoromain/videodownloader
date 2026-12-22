@@ -57,7 +57,8 @@ class AddDialog(QDialog):
         self.setWindowTitle("Nouveau téléchargement")
         self.setMinimumWidth(560)
         self._urls = QPlainTextEdit(self._clipboard_urls())
-        self._urls.setPlaceholderText("https://exemple.com/fichier.mp4")
+        self._urls.setPlaceholderText(
+            "https://exemple.com/fichier.mp4\nmagnet:?xt=urn:btih:…")
         self._urls.setFixedHeight(100)
         self._urls.textChanged.connect(self._update_out)
         self._out = QLineEdit()
@@ -85,6 +86,10 @@ class AddDialog(QDialog):
         schedule.addWidget(self._when, 1)
         form = make_form(self)
         form.addRow("Adresses (une par ligne)", self._urls)
+        torrent = QPushButton("Ouvrir un fichier torrent…")
+        torrent.setAutoDefault(False)
+        torrent.clicked.connect(lambda _checked: self._pick_torrents())
+        form.addRow("", torrent)
         form.addRow("Nom du fichier", self._out)
         form.addRow("Catégorie", self._category)
         form.addRow("Connexions", self._connections)
@@ -99,6 +104,13 @@ class AddDialog(QDialog):
         text = QApplication.clipboard().text()
         valid, rejected = api.parse_urls(text)
         return "\n".join(valid) if valid and not rejected else ""
+
+    def _pick_torrents(self):
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self, "Ouvrir un fichier torrent", "", "Torrents (*.torrent)")
+        if paths:
+            lines = [self._urls.toPlainText().strip(), *paths]
+            self._urls.setPlainText("\n".join(filter(None, lines)))
 
     def _update_out(self):
         single = len(api.parse_urls(self._urls.toPlainText())[0]) <= 1

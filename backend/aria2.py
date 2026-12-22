@@ -7,9 +7,11 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import security
+import state
 
 ARIA2_BIN = os.environ.get("ARIA2_BIN", "aria2c")
 LOOPBACK = "127.0.0.1"
@@ -17,11 +19,32 @@ START_ATTEMPTS = 5
 READY_TIMEOUT_S = 10
 POLL_INTERVAL_S = 0.1
 STOP_TIMEOUT_S = 5
+SESSION_INTERVAL_S = 10
+# Réglages repris quand on relance un téléchargement en erreur.
+RPC_MAX_REQUEST = "16M"  # Un fichier .torrent peut dépasser les 2 Mo d'origine.
+RETRY_OPTIONS = (
+    "dir", "out", "referer", "user-agent", "max-connection-per-server",
+    "split", "max-tries", "min-split-size", "continue", "max-download-limit")
 RPC_TIMEOUT_S = 10
 PROC_TCP = "/proc/net/tcp"
 TCP_LISTEN = "0A"
 
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def magnet(info):
+    """Adresse magnet équivalente à un torrent connu d'aria2, ou None."""
+    digest = info.get("infoHash")
+    if not digest:
+        return None
+    torrent = info.get("bittorrent", {})
+    trackers = [address for group in torrent.get("announceList", [])
+                for address in group]
+    name = torrent.get("info", {}).get("name")
+    shown = "&dn=" + urllib.parse.quote(name, safe="") if name else ""
+    return "".join([f"magnet:?xt=urn:btih:{digest}{shown}", *(
+        "&tr=" + urllib.parse.quote(address, safe="")
+        for address in trackers)])
 
 
 class Aria2Error(Exception):
@@ -83,12 +106,26 @@ class Aria2:
         self._secret = ""
         self._port = None
         self._proc = None
+        self._session = None
 
-    def start(self):
-        for _attempt in range(START_ATTEMPTS):
-            if self._try_start():
+    def start(self, session=None):
+        """« session » : fichier où aria2c garde sa liste."""
+        self._session = session
+        if self._start_attempts():
+            return
+        if session and os.path.getsize(session):
+            # Une liste abîmée ne doit pas empêcher l'application d'ouvrir.
+            print("[aria2] liste refusée par aria2c, mise de côté")
+            state.set_aside(session)
+            if self._start_attempts():
                 return
         raise Aria2Error("aria2c n'a pas pu démarrer")
+
+    def _start_attempts(self):
+        if self._session:
+            # aria2c exige que le fichier existe.
+            os.close(os.open(self._session, os.O_WRONLY | os.O_CREAT, 0o600))
+        return any(self._try_start() for _attempt in range(START_ATTEMPTS))
 
     def _try_start(self):
         self._secret = secrets.token_urlsafe(32)
@@ -124,7 +161,44 @@ class Aria2:
             "--split=16",
             "--min-split-size=1M",
             "--max-overall-download-limit=0",
+            f"--rpc-max-request-size={RPC_MAX_REQUEST}",
+            "--seed-time=0",  # Une fois complet, un torrent n'envoie plus rien.
+            *self._session_options(),
         ]
+
+    def _session_options(self):
+        if not self._session:
+            return []
+        return [f"--input-file={self._session}",
+                f"--save-session={self._session}",
+                f"--save-session-interval={SESSION_INTERVAL_S}"]
+
+    def retry(self, gid):
+        """Relance un téléchargement en erreur. Renvoie (gid, erreur)."""
+        info, err = self.call("aria2.tellStatus", gid, [
+            "status", "files", "infoHash", "bittorrent"])
+        if err:
+            return None, err
+        if info["status"] not in ("error", "removed"):
+            return None, "action impossible dans cet état"
+        uris = list(dict.fromkeys(
+            uri["uri"] for file in info["files"][:1] for uri in file["uris"]))
+        link = magnet(info)
+        if link:
+            uris = [link]
+        if not uris:
+            return None, "adresse d'origine inconnue : ajoutez-la de nouveau"
+        options, err = self.call("aria2.getOption", gid)
+        if err:
+            return None, err
+        kept = {key: options[key] for key in RETRY_OPTIONS if key in options}
+        new_gid, err = self.call("aria2.addUri", uris, kept)
+        if err:
+            return None, err
+        _, err = self.call("aria2.removeDownloadResult", gid)
+        if err:
+            print(f"[aria2] ancienne ligne non retirée : {err}")
+        return new_gid, None
 
     def _wait_ready(self):
         deadline = time.monotonic() + READY_TIMEOUT_S

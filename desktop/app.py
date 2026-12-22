@@ -9,6 +9,7 @@ from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtWidgets import (QApplication, QMenu, QMessageBox,
                              QSystemTrayIcon)
 
+import autostart
 import icons
 from backend_process import BACKEND_PORT, BackendProcess
 from main_window import MainWindow
@@ -20,6 +21,8 @@ DESKTOP_NAME = "videodownloader"
 INSTANCE_NAME = f"videodownloader-{os.getuid()}-{BACKEND_PORT}"
 CONNECT_TIMEOUT_MS = 500
 SIGNAL_POLL_MS = 300
+TRAY_RETRY_MS = 3000
+TRAY_ATTEMPTS = 10
 
 
 def show_existing_instance():
@@ -45,7 +48,7 @@ class Application(QApplication):
         self._window = None
         self._tray = None
 
-    def start(self):
+    def start(self, hidden=False):
         QLocalServer.removeServer(INSTANCE_NAME)
         if not self._server.listen(INSTANCE_NAME):
             print(f"[desktop] {self._server.errorString()}", file=sys.stderr)
@@ -55,9 +58,15 @@ class Application(QApplication):
         self._window.download_completed.connect(self._notify)
         self._build_tray()
         self._handle_signals()
-        self._window.show()
-        run_async(self._backend.ensure_started,
+        if not hidden:
+            self._window.show()
+        run_async(self._start_when_online if hidden
+                  else self._backend.ensure_started,
                   lambda _result: self._window.start(), self._on_failed)
+
+    def _start_when_online(self):
+        autostart.wait_for_network()
+        self._backend.ensure_started()
 
     def stop(self):
         self._backend.stop()
@@ -71,8 +80,12 @@ class Application(QApplication):
         self._server.nextPendingConnection().close()
         self.show_window()
 
-    def _build_tray(self):
+    def _build_tray(self, attempts=TRAY_ATTEMPTS):
         if not QSystemTrayIcon.isSystemTrayAvailable():
+            # À l'ouverture de session, la barre peut arriver après nous.
+            if attempts > 1:
+                QTimer.singleShot(TRAY_RETRY_MS,
+                                  lambda: self._build_tray(attempts - 1))
             return
         menu = QMenu(self._window)
         menu.addAction("Afficher", self.show_window)
@@ -105,7 +118,7 @@ def main():
     app = Application(sys.argv)
     if show_existing_instance():
         return 0
-    app.start()
+    app.start(hidden=autostart.HIDDEN_OPTION in sys.argv[1:])
     try:
         return app.exec_()
     finally:

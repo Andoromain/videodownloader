@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QHBoxLayout, QLabel,
                              QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import api
+import autostart
 import icons
 from backend_process import api_token, pending_downloads
 from dialogs import (AddDialog, CategoriesDialog, EngineDialog,
@@ -18,6 +19,8 @@ from tasks import run_async
 from theme import DARK, LIGHT, SYSTEM
 
 REFRESH_MS = 1000
+UPDATE_CHECK_MS = 24 * 3600 * 1000
+UPDATE_RETRY_MS = 10 * 60 * 1000
 SEARCH_WIDTH = 220
 EMPTY_LOGO_SIZE = 72
 THEMES = (("Comme le système", SYSTEM),
@@ -44,6 +47,14 @@ class MainWindow(QMainWindow):
         self._sidebar = Sidebar(theme)
         self._status = QLabel("Démarrage…")
         self.statusBar().addWidget(self._status, 1)
+        self._update_url = ""
+        self._update_button = QPushButton()
+        self._update_button.setObjectName("primary")
+        self._update_button.setToolTip("Ouvrir la page de téléchargement")
+        self._update_button.clicked.connect(
+            lambda _checked: self._open_update())
+        self._update_button.hide()
+        self.statusBar().addPermanentWidget(self._update_button)
         self._build_content()
         self._build_actions()
         self._update_actions()
@@ -52,6 +63,9 @@ class MainWindow(QMainWindow):
         self._timer = QTimer(self)
         self._timer.setInterval(REFRESH_MS)
         self._timer.timeout.connect(self.refresh)
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(UPDATE_CHECK_MS)
+        self._update_timer.timeout.connect(self._check_update)
 
     # ---- Construction ----
     def _build_content(self):
@@ -105,6 +119,8 @@ class MainWindow(QMainWindow):
             "Pause", "pause", lambda: self._run("pause", ("active", "waiting")))
         self._resume = self._action(
             "Reprendre", "resume", lambda: self._run("resume", ("paused",)))
+        self._retry = self._action(
+            "Réessayer", "retry", lambda: self._run("retry", api.RETRY_STATUSES))
         self._remove = self._action("Retirer", "remove",
                                     self._remove_selected, "Delete")
         self._open = self._action("Ouvrir le fichier", "file", self._open_file)
@@ -113,7 +129,7 @@ class MainWindow(QMainWindow):
         self._purge = self._action("Vider les terminés", "clean",
                                    self._purge_all)
         self._table.addActions([self._open, self._folder, self._pause,
-                                self._resume, self._remove])
+                                self._resume, self._retry, self._remove])
         self._build_toolbar()
         self._build_menus()
 
@@ -136,7 +152,8 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self._add)
         toolbar.widgetForAction(self._add).setObjectName("primary")
         toolbar.addSeparator()
-        toolbar.addActions([self._pause, self._resume, self._remove])
+        toolbar.addActions([self._pause, self._resume, self._retry,
+                            self._remove])
         toolbar.addSeparator()
         toolbar.addActions([self._folder, self._purge])
         toolbar.addWidget(spacer)
@@ -160,6 +177,15 @@ class MainWindow(QMainWindow):
             lambda: ExtensionDialog(api_token(), self).exec_()))
         tools.addAction(self._action("Moteur vidéo…", "resume",
                                      lambda: EngineDialog(self).exec_()))
+        tools.addSeparator()
+        startup = QAction("Démarrer avec l'ordinateur", self)
+        startup.setCheckable(True)
+        startup.setChecked(autostart.is_enabled())
+        startup.triggered.connect(self._set_autostart)
+        self._startup = startup
+        tools.addAction(startup)
+        tools.addAction(self._action("Rechercher une mise à jour…", "update",
+                                     self._search_update))
         view = self.menuBar().addMenu("&Affichage")
         columns = view.addMenu("Colonnes")
         columns.aboutToShow.connect(
@@ -184,6 +210,46 @@ class MainWindow(QMainWindow):
     def start(self):
         self._timer.start()
         self.refresh()
+        self._update_timer.start()
+        self._check_update()
+
+    # ---- Mise à jour ----
+    def _check_update(self):
+        """Discret : sans réseau, seul le journal en parle."""
+        def later(message):
+            print(f"[desktop] {message}")
+            QTimer.singleShot(UPDATE_RETRY_MS, self._check_update)
+        run_async(api.check_update, self._show_update, later)
+
+    def _set_autostart(self, enabled):
+        try:
+            autostart.set_enabled(enabled)
+        except OSError as err:
+            self._startup.setChecked(autostart.is_enabled())
+            self._show_error(f"Réglage non enregistré : {err}")
+
+    def _show_update(self, info):
+        self._update_url = info.get("url") or ""
+        self._update_button.setText(f"Version {info.get('latest')} disponible")
+        self._update_button.setVisible(bool(self._update_url))
+
+    def _open_update(self):
+        QDesktopServices.openUrl(QUrl(self._update_url))
+
+    def _search_update(self):
+        def show(info):
+            self._show_update(info)
+            if not self._update_url:
+                QMessageBox.information(
+                    self, "Mise à jour",
+                    f"Vous avez la dernière version ({info['current']}).")
+            elif QMessageBox.question(
+                    self, "Mise à jour",
+                    f"La version {info['latest']} est disponible. Vous avez "
+                    f"la {info['current']}.\nOuvrir la page de téléchargement ?"
+                    ) == QMessageBox.Yes:
+                self._open_update()
+        run_async(lambda: api.check_update(force=True), show, self._show_error)
 
     def refresh(self):
         if self._refreshing:
@@ -228,6 +294,7 @@ class MainWindow(QMainWindow):
         statuses = {row["status"] for row in rows}
         self._pause.setEnabled(bool(statuses & {"active", "waiting"}))
         self._resume.setEnabled("paused" in statuses)
+        self._retry.setEnabled(bool(statuses & set(api.RETRY_STATUSES)))
         self._remove.setEnabled(bool(rows))
         self._folder.setEnabled(len(rows) == 1)
         self._open.setEnabled(len(rows) == 1 and statuses == {"complete"})
@@ -330,7 +397,9 @@ class MainWindow(QMainWindow):
                     else f"Téléchargements non terminés : {pending}")
         box.setInformativeText(
             "En arrière-plan, ils continuent : cliquez sur l'icône "
-            "VideoDownloader pour rouvrir la fenêtre. Quitter les interrompt.")
+            "VideoDownloader pour rouvrir la fenêtre.\nSi vous quittez, ils "
+            "reprendront à la prochaine ouverture, sauf les téléchargements "
+            "planifiés, qui seront oubliés.")
         box.addButton("Annuler", QMessageBox.RejectRole)
         leave = box.addButton("Quitter", QMessageBox.DestructiveRole)
         background = box.addButton("Continuer en arrière-plan",

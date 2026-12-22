@@ -131,7 +131,12 @@
       <div class="form-row">
         <label>URL(s) (une par ligne)</label>
         <textarea id="addUrls" rows="4" style="width:100%;padding:8px;border:1px solid #d1d1d1;border-radius:8px;" placeholder="https://exemple.com/fichier.m3u8
-https://exemple.com/fichier.mp4"></textarea>
+https://exemple.com/fichier.mp4
+magnet:?xt=urn:btih:…"></textarea>
+      </div>
+      <div class="form-row">
+        <label for="addTorrentFile">Ou un fichier torrent (ajouté tout de suite)</label>
+        <input type="file" id="addTorrentFile" accept=".torrent" onchange="addTorrent(this)">
       </div>
       <div class="grid-2">
         <div class="form-row">
@@ -237,8 +242,9 @@ https://exemple.com/fichier.mp4"></textarea>
         <input type="text" id="defaultDir" value="./downloads" readonly style="background:#f5f5f7;">
       </div>
       <div class="form-row">
-        <label>Version backend</label>
+        <label>Version</label>
         <span id="apiVersion" style="font-family:monospace;">—</span>
+        <a id="updateLink" target="_blank" rel="noopener" style="display:none;"></a>
       </div>
     </div>
   </div>
@@ -383,7 +389,7 @@ function renderDownloads() {
     const share = total > 0 ? Math.round((done / total) * 100) : 0;
     const pct = status === "complete" ? share : Math.min(share, 99);
     const cat = (d.dir || "").split("/").pop() || "default";
-    const label = d.files?.[0]?.path || gid;
+    const label = d.bittorrent?.info?.name || d.files?.[0]?.path || gid;
 
     if (filter && !label.toLowerCase().includes(filter) && !gid.toLowerCase().includes(filter)) return;
 
@@ -407,6 +413,8 @@ function renderDownloads() {
       <td class="actions">
         ${status === "active"
           ? `<button onclick="action('${gid}','pause')">Pause</button>`
+          : ["error", "removed"].includes(status)
+          ? `<button onclick="action('${gid}','retry')">Réessayer</button>`
           : `<button onclick="action('${gid}','resume')">Reprendre</button>`}
         <button onclick="showFiles('${gid}')">Fichiers</button>
         <button class="danger" onclick="action('${gid}','remove')">Suppr.</button>
@@ -431,6 +439,33 @@ async function purgeAll() {
     try { await fetchJSON(`/api/download/${d.gid}?action=purge`, { method: "POST" }); } catch (e) {}
   }
   refresh();
+}
+
+async function addTorrent(input) {
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await fetchJSON("/api/torrent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        torrent: dataUrl.split(",")[1] || "",
+        category: document.getElementById("addCategory").value,
+      }),
+    });
+    refresh();
+    showTab("downloads");
+  } catch (e) {
+    alert("Erreur: " + (e.error || e.message));
+  } finally {
+    input.value = "";
+  }
 }
 
 async function addDownload() {
@@ -562,8 +597,14 @@ async function grabSite() {
 
 async function loadVersion() {
   try {
-    const v = await fetchJSON("/api/version");
-    document.getElementById("apiVersion").textContent = v.version + " (" + v.backend + ")";
+    const info = await fetchJSON("/api/update");
+    document.getElementById("apiVersion").textContent = info.current;
+    const link = document.getElementById("updateLink");
+    link.style.display = info.url ? "" : "none";
+    if (info.url) {
+      link.href = info.url;
+      link.textContent = `Version ${info.latest} disponible`;
+    }
   } catch (e) {}
 }
 
@@ -643,7 +684,7 @@ function checkCompletedDownloads(downloads) {
     const status = (d.status || "").toLowerCase();
     if (status === "complete" && !notifiedGids.has(gid)) {
       notifiedGids.add(gid);
-      const label = d.files?.[0]?.path || gid;
+      const label = d.bittorrent?.info?.name || d.files?.[0]?.path || gid;
       showNotification("Téléchargement terminé", label);
     }
   });

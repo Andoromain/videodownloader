@@ -1,4 +1,6 @@
 """Validation des données reçues par l'API."""
+import base64
+import binascii
 import os
 import re
 from datetime import datetime
@@ -19,6 +21,7 @@ MAX_CONNECTIONS = 16
 MAX_TRIES = 100
 MAX_GRAB_DEPTH = 5
 MAX_GRAB_FILES = 1000
+MAX_TORRENT_BYTES = 10 * 1024 * 1024
 _LIMIT = re.compile(r"[0-9]{1,12}[KM]?")
 _GID = re.compile(r"[0-9a-fA-F]{1,16}")
 _VIDEO_ID = re.compile(r"v[0-9a-f]{15}")
@@ -54,6 +57,19 @@ def urls(value):
     if not isinstance(value, list) or not 0 < len(value) <= MAX_URLS:
         raise InvalidInput(f"entre 1 et {MAX_URLS} adresses requises")
     return [url(item) for item in value]
+
+
+def torrent(value):
+    """Fichier .torrent en base 64, contrôlé puis rendu tel quel."""
+    if not isinstance(value, str) or len(value) > MAX_TORRENT_BYTES * 4 // 3 + 4:
+        raise InvalidInput("fichier torrent invalide ou trop volumineux")
+    try:
+        content = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as err:
+        raise InvalidInput("fichier torrent invalide") from err
+    if not content.startswith(b"d") or b"4:infod" not in content:
+        raise InvalidInput("ce fichier n'est pas un torrent")
+    return value
 
 
 def referer(value):

@@ -15,10 +15,13 @@ import threading
 
 import engine
 import errors
+import state
+import validation
 
 MAX_RUNNING = 3
 STOP_TIMEOUT_S = 5
 MAX_ERROR_LENGTH = 400
+MAX_FINISHED_KEPT = 200
 QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360", "audio")
 # La hauteur évite de confondre deux qualités de la même vidéo.
 NAME_TEMPLATE = "%(title).150B [%(id)s]%(height& {}p|)s.%(ext)s"
@@ -83,6 +86,43 @@ class _Job:
         self.previous_parts = self.part_done = 0
         self.process = None
 
+    def to_dict(self):
+        """Ce qu'il faut pour retrouver la ligne à la prochaine ouverture."""
+        return {
+            "id": self.id, "url": self.url, "quality": self.quality,
+            "folder": self.folder, "limit": self.limit,
+            "page_title": self.page_title,
+            "sources": [list(source) for source in self.sources],
+            "current": self.current, "title": self.title, "path": self.path,
+            "error": self.error, "total": self.total, "done": self.done,
+            # Interrompu par la fermeture : il reprendra.
+            "status": "waiting" if self.status == "active" else self.status,
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Lève une erreur si la ligne enregistrée n'est pas valable."""
+        sources = [(validation.url(address, validation.SITE_SCHEMES),
+                    validation.referer(referer))
+                   for address, referer in data["sources"]]
+        if not validation.is_video_id(data["id"]) or not os.path.isabs(
+                data["folder"]):
+            raise ValueError("ligne invalide")
+        job = cls(sources[0][0],
+                  validation.choice(data["quality"], QUALITIES, "qualité"),
+                  data["folder"], validation.limit(data["limit"]),
+                  referer=sources[0][1], streams=sources[1:],
+                  title=validation.title(data["page_title"]))
+        job.id = data["id"]
+        job.current = validation.integer(
+            data["current"], "flux", 0, len(sources) - 1)
+        job.status = validation.choice(
+            data["status"], ("waiting", "paused", *FINISHED), "état")
+        job.title, job.path = str(data["title"]), str(data["path"])
+        job.error = str(data["error"])
+        job.total, job.done = _integer(data["total"]), _integer(data["done"])
+        return job
+
     def read(self, line):
         """Interprète une ligne écrite par yt-dlp."""
         try:
@@ -120,6 +160,12 @@ class _Job:
     def restart(self):
         self.status, self.error = "waiting", ""
         self.done = self.previous_parts = self.part_done = 0
+
+    def retry(self):
+        """Repart de la page : l'adresse d'un flux a pu expirer."""
+        self.current = 0
+        self.path = ""
+        self.restart()
 
     def finish(self, code):
         self.process, self.speed = None, 0
@@ -174,7 +220,35 @@ class Videos:
         self._jobs = {}
         self._lock = threading.RLock()
         self._closed = False
+        self._path = None  # Sans fichier, rien n'est enregistré.
         self.global_limit = "0"
+
+    def restore(self, path):
+        """Relit la liste enregistrée et relance ce qui était en cours."""
+        saved = state.read(path)
+        jobs = {}
+        for data in saved if isinstance(saved, list) else []:
+            try:
+                job = _Job.from_dict(data)
+            except (KeyError, TypeError, ValueError,
+                    validation.InvalidInput) as err:
+                print(f"[videos] ligne enregistrée ignorée : {err!r}")
+                continue
+            jobs = {**jobs, job.id: job}
+        with self._lock:
+            self._path = path
+            self._jobs = {**jobs, **self._jobs}
+            self._start_next()
+            self._save()
+
+    def _save(self):
+        if self._path is None or self._closed:
+            return
+        jobs = list(self._jobs.values())
+        old = [job.id for job in jobs
+               if job.status in FINISHED][:-MAX_FINISHED_KEPT]
+        state.write(self._path,
+                    [job.to_dict() for job in jobs if job.id not in old])
 
     def add(self, url, quality, folder, limit="0", **origin):
         engine.command()  # Échoue tout de suite si le moteur est absent.
@@ -182,6 +256,7 @@ class Videos:
         with self._lock:
             self._jobs = {**self._jobs, job.id: job}
             self._start_next()
+            self._save()
         return job.id
 
     def _start_next(self):
@@ -231,10 +306,15 @@ class Videos:
             for line in process.stdout:
                 with self._lock:
                     job.read(line.strip())
+                    if line.startswith(INFO):
+                        self._save()
         code = process.wait()
         with self._lock:
+            if self._closed:
+                return  # Déjà enregistré, avant l'arrêt.
             job.finish(code)
             self._start_next()
+            self._save()
 
     @staticmethod
     def _signal(process, force=False):
@@ -261,6 +341,9 @@ class Videos:
             elif action in ("resume", "start") and job.status == "paused":
                 job.restart()
                 self._start_next()
+            elif action == "retry" and job.status in ("error", "removed"):
+                job.retry()
+                self._start_next()
             elif action in ("remove", "force-remove") \
                     and job.status not in FINISHED:
                 self._halt(job, "removed")
@@ -269,6 +352,7 @@ class Videos:
                               if key != identifier}
             else:
                 return "action impossible dans cet état"
+            self._save()
         return None
 
     def _halt(self, job, status):
@@ -292,6 +376,7 @@ class Videos:
 
     def stop(self):
         with self._lock:
+            self._save()
             self._closed = True
             running = [job.process for job in self._jobs.values()
                        if job.process]
