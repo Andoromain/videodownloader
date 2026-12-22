@@ -2,7 +2,7 @@
 import os
 import re
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 DOWNLOAD_SCHEMES = ("http", "https", "ftp", "sftp", "magnet")
 SITE_SCHEMES = ("http", "https")
@@ -57,8 +57,15 @@ def urls(value):
 
 
 def referer(value):
-    """Page d'origine, ou "" si elle n'est pas connue."""
-    return url(value, SITE_SCHEMES) if value else ""
+    """Site d'origine, ou "" s'il n'est pas connu.
+
+    Jamais l'adresse complète : l'en-tête part aussi vers les autres serveurs
+    du flux, et une page peut contenir un jeton d'accès.
+    """
+    if not value:
+        return ""
+    parts = urlsplit(url(value, SITE_SCHEMES))
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}/"
 
 
 def user_agent(value):

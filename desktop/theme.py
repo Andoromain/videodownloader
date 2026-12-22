@@ -61,7 +61,8 @@ QTableView, QTableWidget {{ background: {surface}; border: none; outline: none;
 QTableWidget {{ border: 1px solid {border}; border-radius: 6px; }}
 QHeaderView {{ background: {surface}; border: none; }}
 QHeaderView::section {{ background: {surface}; color: {muted}; border: none;
-    border-bottom: 1px solid {border}; padding: 9px 8px; font-weight: 600; }}
+    border-bottom: 1px solid {border}; border-right: 1px solid {border};
+    padding: 9px 8px; font-weight: 600; }}
 QWidget#empty {{ background: {surface}; }}
 QLineEdit, QPlainTextEdit, QSpinBox, QComboBox, QDateTimeEdit {{
     background: {surface}; border: 1px solid {border}; border-radius: 6px;

@@ -20,12 +20,13 @@ _CAUSES = (
      "site injoignable"),
     (r"no space|disk full|not enough disk", "disque plein"),
 )
-_QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*")
+_USER = re.compile(r"(https?://)[^/?#\s]*@", re.I)
+_QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*", re.I)
 
 
 def without_query(text):
-    """Retire la fin des adresses : elle contient souvent un jeton d'accès."""
-    return _QUERY.sub(r"\1", text)
+    """Retire des adresses l'identifiant et la fin, où se trouvent les jetons."""
+    return _QUERY.sub(r"\1", _USER.sub(r"\1", text))
 
 
 def explain(text):

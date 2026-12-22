@@ -1,11 +1,12 @@
 """Tableau des téléchargements."""
-from PyQt5.QtCore import (QAbstractTableModel, QModelIndex, QRect,
+from PyQt5.QtCore import (QAbstractTableModel, QModelIndex, QRect, QSize,
                           QSortFilterProxyModel, Qt)
 from PyQt5.QtGui import QColor, QPainter
-from PyQt5.QtWidgets import (QAbstractItemView, QHeaderView, QStyle,
-                             QStyledItemDelegate, QTableView)
+from PyQt5.QtWidgets import (QAbstractItemView, QStyle, QStyledItemDelegate,
+                             QTableView)
 
 import icons
+from columns import ColumnLayout
 
 COLUMNS = (("name", "Fichier", 260), ("status_label", "État", 105),
            ("percent", "Progression", 160), ("size", "Taille", 80),
@@ -14,6 +15,8 @@ COLUMNS = (("name", "Fichier", 260), ("status_label", "État", 105),
 ROW_HEIGHT = 44
 ICON_SIZE = 20
 PERCENT_WIDTH = 48
+PROGRESS_WIDTH = 160
+CELL_MARGIN = 20
 ROW_ROLE = Qt.UserRole
 
 
@@ -105,8 +108,28 @@ class RowDelegate(QStyledItemDelegate):
             self._paint_progress(painter, area, row, colors)
         else:
             painter.setPen(QColor(colors["muted"]))
-            painter.drawText(area, Qt.AlignVCenter, str(index.data()))
+            self._paint_text(painter, area, str(index.data()))
         painter.restore()
+
+    def sizeHint(self, option, index):
+        """Largeur utile : double-clic sur le bord d'une colonne."""
+        row, key = index.data(ROW_ROLE), COLUMNS[index.column()][0]
+        if key == "percent":
+            return QSize(PROGRESS_WIDTH, ROW_HEIGHT)
+        texts = [str(index.data())]
+        extra = CELL_MARGIN
+        if key == "name":
+            texts.append(row["error"])
+            extra += ICON_SIZE + 12
+        elif key == "status_label":
+            extra += 14
+        width = max(option.fontMetrics.horizontalAdvance(t) for t in texts)
+        return QSize(width + extra, ROW_HEIGHT)
+
+    @staticmethod
+    def _paint_text(painter, area, text):
+        painter.drawText(area, Qt.AlignVCenter, painter.fontMetrics().elidedText(
+            text, Qt.ElideRight, area.width()))
 
     @staticmethod
     def _paint_name(painter, area, row, colors):
@@ -127,24 +150,25 @@ class RowDelegate(QStyledItemDelegate):
         painter.drawText(text, Qt.AlignVCenter, painter.fontMetrics().elidedText(
             row["name"], Qt.ElideMiddle, text.width()))
 
-    @staticmethod
-    def _paint_status(painter, area, row, colors):
+    @classmethod
+    def _paint_status(cls, painter, area, row, colors):
         color = QColor(colors.get(row["status"], colors["muted"]))
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawEllipse(area.left(), area.center().y() - 3, 7, 7)
         painter.setPen(color)
-        painter.drawText(area.adjusted(14, 0, 0, 0), Qt.AlignVCenter,
-                         row["status_label"])
+        cls._paint_text(painter, area.adjusted(14, 0, 0, 0),
+                        row["status_label"])
 
     @staticmethod
     def _paint_progress(painter, area, row, colors):
+        # Colonne étroite : le pourcentage seul.
         track = QRect(area.left(), area.center().y() - 2,
-                      area.width() - PERCENT_WIDTH, 6)
+                      max(0, area.width() - PERCENT_WIDTH), 6)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(colors["track"]))
         painter.drawRoundedRect(track, 3, 3)
-        if row["percent"]:
+        if row["percent"] and track.width() > 6:
             done = QRect(track)
             done.setWidth(max(6, track.width() * row["percent"] // 100))
             painter.setBrush(QColor(colors.get(row["status"], colors["accent"])))
@@ -173,9 +197,9 @@ class DownloadsTable(QTableView):
         header = self.horizontalHeader()
         header.setHighlightSections(False)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        for column, (_key, _title, width) in enumerate(COLUMNS):
-            self.setColumnWidth(column, width)
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.columns = ColumnLayout(self, [title for _, title, _ in COLUMNS],
+                                    [width for *_, width in COLUMNS])
 
     def set_rows(self, rows):
         selected = {row["gid"] for row in self.selected_rows()}

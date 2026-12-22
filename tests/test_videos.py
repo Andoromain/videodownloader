@@ -95,6 +95,15 @@ class InputTest(unittest.TestCase):
                           title="~ ${HOME}")
         self.assertNotRegex(job.name_template(), r"[$~]")
 
+    def test_referer_is_only_the_site(self):
+        self.assertEqual(validation.referer(
+            "https://me:pw@a.example:8443/p?token=abc#x"),
+            "https://a.example:8443/")
+
+    def test_error_hides_credentials(self):
+        text = errors.without_query("HTTPS://me:pw@a.example/v?token=abc")
+        self.assertEqual(text, "HTTPS://a.example/v")
+
     def test_error_hides_access_tokens(self):
         text = errors.explain("HTTP Error 403 https://a.example/v?token=abc")
         self.assertNotIn("abc", text)

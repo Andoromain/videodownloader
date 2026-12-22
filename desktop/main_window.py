@@ -160,7 +160,11 @@ class MainWindow(QMainWindow):
             lambda: ExtensionDialog(api_token(), self).exec_()))
         tools.addAction(self._action("Moteur vidéo…", "resume",
                                      lambda: EngineDialog(self).exec_()))
-        themes = self.menuBar().addMenu("&Affichage").addMenu("Thème")
+        view = self.menuBar().addMenu("&Affichage")
+        columns = view.addMenu("Colonnes")
+        columns.aboutToShow.connect(
+            lambda: self._table.columns.fill_menu(columns))
+        themes = view.addMenu("Thème")
         group = QActionGroup(self)
         for text, mode in THEMES:
             action = QAction(text, group)

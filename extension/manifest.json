@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoDownloader",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Télécharge les vidéos des pages web avec l'application VideoDownloader : bouton sur les vidéos, choix de la qualité, clic droit sur un lien.",
   "permissions": [
     "storage",

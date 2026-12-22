@@ -26,14 +26,9 @@ function requestConnection(message) {
   return { ok: false, message };
 }
 
-// Comme un navigateur : l'adresse complète pour le même site, sinon le site seul.
-function refererFor(url, page) {
-  if (!/^https?:/i.test(page || "")) return "";
-  const source = new URL(page);
-  source.hash = "";
-  source.username = "";
-  source.password = "";
-  return source.origin === new URL(url).origin ? source.href : `${source.origin}/`;
+// Le site seul : l'adresse complète peut contenir un jeton d'accès.
+function refererFor(page) {
+  return /^https?:/i.test(page || "") ? `${new URL(page).origin}/` : "";
 }
 
 // Flux déjà chargés par la page : le bon lecteur d'abord, du plus ancien au plus
@@ -45,13 +40,13 @@ async function fallbacksFor(page) {
   const chosen = near.length ? near : known;
   return [...chosen.filter((item) => item.kind === "stream"), ...chosen.filter((item) => item.kind === "file")]
     .slice(0, MAX_FALLBACKS)
-    .map((item) => ({ url: item.url, referer: refererFor(item.url, item.origin) }));
+    .map((item) => ({ url: item.url, referer: refererFor(item.origin) }));
 }
 
 async function bodyFor(item, page) {
   const known = page.tabId === undefined ? [] : await vdStreams(page.tabId);
   const seen = known.find((entry) => entry.url === item.url);
-  const referer = refererFor(item.url, (seen && seen.origin) || page.url);
+  const referer = refererFor((seen && seen.origin) || page.url);
   if (item.kind === "file") {
     return { urls: [item.url], referer, user_agent: navigator.userAgent };
   }
