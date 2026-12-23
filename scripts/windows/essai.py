@@ -1,22 +1,25 @@
 """Essai réel de l'installateur, sur une machine Windows jetable.
 
-Installe, ouvre la fenêtre, télécharge un fichier, ferme, puis désinstalle.
+Installe, télécharge un fichier, met à jour, ferme, puis désinstalle.
 Usage : python scripts/windows/essai.py out/videodownloader-X-windows-setup.exe
 """
 import functools
 import hashlib
 import http.server
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from urllib.parse import quote
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "desktop"))
 import api  # noqa: E402
 import backend_process  # noqa: E402
+import self_update  # noqa: E402
 import windows  # noqa: E402
 
 APP_DIR = os.path.join(os.environ["LOCALAPPDATA"], "Programs",
@@ -89,6 +92,45 @@ def download():
         check("contenu identique", digest(source) == digest(target))
 
 
+def close_window():
+    # Sans /F : même demande de fermeture qu'un clic sur la croix.
+    subprocess.run(["taskkill", "/IM", "VideoDownloader.exe"], check=False)
+
+
+def program_ids():
+    listing = subprocess.run(
+        ["tasklist", "/FI", "IMAGENAME eq VideoDownloader.exe", "/FO", "CSV",
+         "/NH"], capture_output=True, text=True, check=True).stdout
+    return {line.split('","')[1] for line in listing.splitlines()
+            if line.startswith('"')}
+
+
+def update(installer):
+    """Mise à jour lancée pendant que l'application est encore ouverte."""
+    with tempfile.TemporaryDirectory() as folder:
+        name = os.path.basename(installer)
+        shutil.copy(installer, folder)
+        file = {"name": name, "url": f"{serve(folder)}/{quote(name)}",
+                "size": os.path.getsize(installer),
+                "sha256": digest(installer)}
+        path = self_update.download(file, lambda _percent: None)
+    check("mise à jour téléchargée et contrôlée",
+          digest(path) == digest(installer))
+    marker = os.path.join(APP_DIR, "_internal", "ancienne-version.txt")
+    with open(marker, "w", encoding="utf-8") as handle:
+        handle.write("à retirer")
+    before = program_ids()
+    self_update.start_installer(path)
+    time.sleep(4)
+    check("l'installateur attend la fermeture",
+          os.path.exists(marker) and program_ids() == before)
+    close_window()
+    check("application rouverte toute seule", wait(
+        lambda: program_ids() and not program_ids() & before
+        and backend_process.is_ready(), 90))
+    check("anciens fichiers remplacés", not os.path.exists(marker))
+
+
 def show_journal():
     for name in ("application.log", "serveur.log"):
         path = os.path.join(JOURNAL, name)
@@ -110,8 +152,9 @@ def main():
         screenshot()
         download()
         windows._write(windows.RUN_KEY, windows.VALUE_NAME, "essai")
-        # Sans /F : même demande de fermeture qu'un clic sur la croix.
-        subprocess.run(["taskkill", "/IM", "VideoDownloader.exe"], check=False)
+        update(sys.argv[1])
+        time.sleep(3)
+        close_window()
         check("fermeture propre, sans programme restant", wait(
             lambda: not running("VideoDownloader.exe")
             and not running("aria2c.exe")))

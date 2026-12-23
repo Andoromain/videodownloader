@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (QApplication, QMenu, QMessageBox,
 import addresses
 import autostart
 import icons
+import self_update
 from backend_process import BACKEND_PORT, BackendProcess
 from main_window import MainWindow
 from tasks import run_async
@@ -53,6 +54,7 @@ class Application(QApplication):
         self._server = QLocalServer(self)
         self._window = None
         self._tray = None
+        self.update_path = ""  # Nouvelle version à lancer après l'arrêt.
 
     def start(self, hidden=False, values=()):
         QLocalServer.removeServer(INSTANCE_NAME)
@@ -63,9 +65,12 @@ class Application(QApplication):
         self._window = MainWindow(self._backend, self._theme)
         self._window.quit_requested.connect(self.quit)
         self._window.download_completed.connect(self._notify)
+        self._window.update_ready.connect(self._leave_for_update)
         self._window.open_addresses(values)
         self._build_tray()
         self._handle_signals()
+        if self_update.supported():
+            self_update.clean()
         if not hidden:
             self._window.show()
         run_async(self._start_when_online if hidden
@@ -75,6 +80,10 @@ class Application(QApplication):
     def _start_when_online(self):
         autostart.wait_for_network()
         self._backend.ensure_started()
+
+    def _leave_for_update(self, path):
+        self.update_path = path
+        self.quit()
 
     def stop(self):
         self._backend.stop()
@@ -147,9 +156,12 @@ def main():
         return 0
     app.start(hidden=autostart.HIDDEN_OPTION in sys.argv[1:], values=values)
     try:
-        return app.exec_()
+        code = app.exec_()
     finally:
         app.stop()
+    if app.update_path:
+        self_update.reopen(app.update_path)
+    return code
 
 
 if __name__ == "__main__":

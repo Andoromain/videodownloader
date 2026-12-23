@@ -19,7 +19,7 @@ Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comp
 | Thèmes clair et sombre | ✅ | ✅ |
 | Recherche, filtres et colonnes réglables | ✅ | ❌ |
 | Démarrage avec l'ordinateur | ✅ | ❌ |
-| Avertissement de nouvelle version | ✅ | ❌ |
+| Mise à jour depuis l'application | ✅ | ❌ |
 
 ## Installation
 
@@ -28,7 +28,7 @@ Gestionnaire de téléchargements libre : fichiers, vidéos et torrents. Il comp
 Téléchargez le fichier `.deb` de la [dernière version](https://github.com/Andoromain/videodownloader/releases/latest), puis :
 
 ```bash
-sudo apt install ./videodownloader_1.6_amd64.deb
+sudo apt install ./videodownloader_1.7_amd64.deb
 ```
 
 L'icône **VideoDownloader** apparaît dans le menu des applications. Les fichiers vont dans `~/downloads`.
@@ -125,7 +125,8 @@ La seconde commande garde la base de virus à jour. L'application avertit si la 
 
 - Si des téléchargements sont en cours à la fermeture, l'application propose de les laisser continuer en arrière-plan. Sinon, ils reprennent à la prochaine ouverture.
 - **Outils → Démarrer avec l'ordinateur** ouvre l'application en arrière-plan, sans fenêtre. Cette option est désactivée au départ.
-- L'application demande à GitHub, au démarrage puis chaque jour, si une nouvelle version existe. Elle n'installe rien et n'envoie aucune donnée sur vos téléchargements.
+- L'application demande à GitHub, au démarrage puis chaque jour, si une nouvelle version existe. Elle n'envoie aucune donnée sur vos téléchargements.
+- **Mise à jour** : cliquez sur **Installer la version…** en bas de la fenêtre. L'application télécharge le fichier, contrôle son empreinte, l'installe, puis se rouvre. Sous Linux, le système demande votre mot de passe. Rien ne s'installe sans votre accord.
 
 ## Limites connues
 
@@ -189,14 +190,14 @@ python3 -m unittest discover -s tests
 Construire le paquet Linux :
 
 ```bash
-bash scripts/build_deb.sh 1.6
+bash scripts/build_deb.sh 1.7
 ```
 
 Construire l'installateur Windows, sur Windows, avec Python 3.12, Inno Setup 6 et `choco install aria2` :
 
 ```powershell
 pip install -r scripts/windows/requirements.txt
-powershell scripts/windows/build.ps1 -Version 1.6
+powershell scripts/windows/build.ps1 -Version 1.7
 ```
 
 GitHub Actions construit les fichiers Linux, Windows et macOS à chaque envoi sur `main`, et les joint à chaque version publiée.

@@ -107,7 +107,8 @@ class RetryFileTest(unittest.TestCase):
 
 class UpdateTest(unittest.TestCase):
     def check(self, tag):
-        with mock.patch.object(updates, "_latest_tag", return_value=tag):
+        with mock.patch.object(
+                updates, "_latest", return_value=(tag, None)):
             return updates.check(force=True)
 
     def test_only_a_newer_version_is_announced(self):
@@ -115,6 +116,21 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(self.check("v1.10")["latest"], "1.10")
             for tag in ("v1.9", "v1.9.0", "v1.2.3"):
                 self.assertIsNone(self.check(tag)["url"], tag)
+
+    def test_installer_must_be_ours_and_have_a_digest(self):
+        name = "videodownloader_9.1_amd64.deb"
+        good = {"name": name, "size": 5, "digest": "sha256:" + "a" * 64,
+                "browser_download_url": f"{updates.DOWNLOAD_URL}v9.1/{name}"}
+        with mock.patch.object(updates.sys, "platform", "linux"):
+            found = updates._installer({"assets": [{"name": "x"}, good]}, "v9.1")
+            self.assertEqual((found["name"], found["sha256"]), (name, "a" * 64))
+            for change in ({"digest": None}, {"digest": "md5:1"}, {"size": 0},
+                           {"browser_download_url": "https://evil.example/" + name},
+                           {"name": "autre.deb"}):
+                self.assertIsNone(updates._installer(
+                    {"assets": [{**good, **change}]}, "v9.1"), change)
+        with mock.patch.object(updates.sys, "platform", "darwin"):
+            self.assertIsNone(updates._installer({"assets": [good]}, "v9.1"))
 
     def test_unexpected_tag_is_refused(self):
         answer = mock.MagicMock()

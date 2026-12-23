@@ -11,6 +11,7 @@ import addresses
 import api
 import autostart
 import icons
+import self_update
 import windows
 from antivirus_ui import AntivirusDialog, ask_about_threat
 from backend_process import api_token, pending_downloads
@@ -21,6 +22,7 @@ from sidebar import Sidebar
 from tasks import run_async
 from torrent_files import TorrentFilesDialog
 from theme import DARK, LIGHT, SYSTEM
+from update_dialog import UpdateDialog
 
 REFRESH_MS = 1000
 UPDATE_CHECK_MS = 24 * 3600 * 1000
@@ -34,6 +36,7 @@ THEMES = (("Comme le système", SYSTEM),
 class MainWindow(QMainWindow):
     quit_requested = pyqtSignal()
     download_completed = pyqtSignal(str)
+    update_ready = pyqtSignal(str)
 
     def __init__(self, backend, theme):
         super().__init__()
@@ -58,10 +61,10 @@ class MainWindow(QMainWindow):
         self._sidebar = Sidebar(theme)
         self._status = QLabel("Démarrage…")
         self.statusBar().addWidget(self._status, 1)
-        self._update_url = ""
+        self._update = {}
         self._update_button = QPushButton()
         self._update_button.setObjectName("primary")
-        self._update_button.setToolTip("Ouvrir la page de téléchargement")
+        self._update_button.setToolTip("Installer la nouvelle version")
         self._update_button.clicked.connect(
             lambda _checked: self._open_update())
         self._update_button.hide()
@@ -357,25 +360,38 @@ class MainWindow(QMainWindow):
         self._submit(lambda: api.scan_files(gids))
 
     def _show_update(self, info):
-        self._update_url = info.get("url") or ""
-        self._update_button.setText(f"Version {info.get('latest')} disponible")
-        self._update_button.setVisible(bool(self._update_url))
+        self._update = info
+        self._update_button.setText(f"Installer la version {info.get('latest')}")
+        self._update_button.setVisible(bool(
+            info.get("file") if self._can_update() else info.get("url")))
+
+    def _can_update(self):
+        """Un serveur lancé par un autre programme bloquerait l'installation."""
+        return self_update.supported() and self._backend.owned
 
     def _open_update(self):
-        QDesktopServices.openUrl(QUrl(self._update_url))
+        if not self._can_update():
+            # Code source : rien à remplacer, il reste la page de la version.
+            QDesktopServices.openUrl(QUrl(self._update["url"]))
+            return
+        dialog = UpdateDialog(self._update, self)
+        if dialog.exec_() == UpdateDialog.Accepted:
+            self._timer.stop()
+            self.update_ready.emit(dialog.path)
 
     def _search_update(self):
         def show(info):
             self._show_update(info)
-            if not self._update_url:
+            if not info.get("url"):
                 QMessageBox.information(
                     self, "Mise à jour",
                     f"Vous avez la dernière version ({info['current']}).")
-            elif QMessageBox.question(
-                    self, "Mise à jour",
-                    f"La version {info['latest']} est disponible. Vous avez "
-                    f"la {info['current']}.\nOuvrir la page de téléchargement ?"
-                    ) == QMessageBox.Yes:
+            elif self._can_update() and not info.get("file"):
+                QMessageBox.information(
+                    self, "Mise à jour", f"La version {info['latest']} vient "
+                    "de sortir, mais son fichier n'est pas encore en ligne. "
+                    "Réessayez plus tard.")
+            else:
                 self._open_update()
         run_async(lambda: api.check_update(force=True), show, self._show_error)
 

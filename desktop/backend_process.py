@@ -49,6 +49,13 @@ def api_token():
     return _security().api_token()
 
 
+def data_dir():
+    """Dossier privé de l'application, le même que celui du backend."""
+    _security()  # Rend les modules du backend accessibles.
+    import engine
+    return engine.data_dir()
+
+
 def verify_server(timeout=2):
     """Exige du serveur la preuve qu'il connaît le code, avant de l'envoyer."""
     challenge = secrets.token_urlsafe(32)

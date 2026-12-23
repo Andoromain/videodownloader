@@ -48,6 +48,38 @@ Name: "{autodesktop}\VideoDownloader"; Filename: "{app}\VideoDownloader.exe"; Ap
 
 [Run]
 Filename: "{app}\VideoDownloader.exe"; Description: "{cm:LaunchProgram,VideoDownloader}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\VideoDownloader.exe"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{app}\VideoDownloader.exe"; Parameters: "--unregister"; Flags: runhidden; RunOnceId: "Reglages"
+
+[Code]
+const
+  WaitStepMs = 250;
+  WaitLimitMs = 60000;
+
+// Mise à jour lancée par l'application : voir desktop/self_update.py.
+function IsUpdate: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/MISEAJOUR') = 0 then
+      Result := True;
+end;
+
+// L'application se ferme en même temps que l'installateur s'ouvre.
+function InitializeSetup: Boolean;
+var
+  Waited: Integer;
+begin
+  Waited := 0;
+  while IsUpdate and CheckForMutexes('VideoDownloaderOuvert')
+    and (Waited < WaitLimitMs) do
+  begin
+    Sleep(WaitStepMs);
+    Waited := Waited + WaitStepMs;
+  end;
+  Result := True;
+end;

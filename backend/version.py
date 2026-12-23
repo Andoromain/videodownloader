@@ -1,2 +1,2 @@
 """Version de VideoDownloader. À changer aussi dans setup.py."""
-VERSION = "1.6"
+VERSION = "1.7"

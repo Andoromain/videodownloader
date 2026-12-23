@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="videodownloader",
-    version="1.6",
+    version="1.7",
     description="Gestionnaire de téléchargements multiplateforme inspiré d'IDM, basé sur aria2 avec détecteur de vidéo.",
     author="Ando RAZAFINANDRASANA",
     packages=find_packages(),
